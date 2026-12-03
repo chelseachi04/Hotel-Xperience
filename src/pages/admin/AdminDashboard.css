@@ -26,13 +26,13 @@
 /* ── Parent Containers Flex Chain Guarantee ────────────────────────────── */
 html,
 body {
-  height: 100%;
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 #root {
   min-height: 100vh;
-  height: 100%;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -357,11 +357,11 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: #ffffff;
+  background: var(--color-surface);
   border-bottom: 1px solid var(--adm-border);
   position: sticky;
   top: 0;
-  z-index: 40;
+  z-index: 900;
 }
 
 .adm-header__title {

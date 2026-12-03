@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useOutletContext, Link } from 'react-router-dom';
-import { ArrowLeft, X, ChevronLeft, ChevronRight, Eye } from 'lucide-react';
+import { ArrowLeft, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import ExpandableGalleryAccordion from '../../components/hotel/ExpandableGalleryAccordion';
 import './HotelGallery.css';
 
 export default function HotelGallery() {
@@ -79,29 +80,16 @@ export default function HotelGallery() {
           ))}
         </div>
 
-        {/* Masonry / Responsive Grid */}
-        <div className="gallery-grid">
-          {filteredImages.map((img, idx) => (
-            <div
-              key={img.id || idx}
-              className="gallery-item"
-              onClick={() => openLightbox(idx)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => e.key === 'Enter' && openLightbox(idx)}
-              aria-label={`View photo: ${img.caption}`}
-            >
-              <img src={img.url} alt={img.caption} className="gallery-item__img" loading="lazy" />
-              <div className="gallery-item__overlay">
-                <span className="gallery-item__category">{img.category}</span>
-                <p className="gallery-item__caption">{img.caption}</p>
-                <span className="gallery-item__view-icon">
-                  <Eye size={16} /> Expand
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
+        {/* Interactive Expandable Image Accordion */}
+        <p className="gallery-accordion-hint">
+          Select any photo to expand it smoothly, or tap Full View to inspect in full screen.
+        </p>
+        <ExpandableGalleryAccordion
+          variant="gallery"
+          chunkSize={4}
+          images={filteredImages}
+          onInspectImage={openLightbox}
+        />
       </div>
 
       {/* Lightbox Modal */}

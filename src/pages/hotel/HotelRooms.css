@@ -11,18 +11,25 @@
 .hotel-rooms-banner {
   background: linear-gradient(135deg, var(--color-forest) 0%, #152c23 100%);
   color: var(--color-white);
-  padding: 110px 0 48px;
+  padding: calc(var(--hotel-header-offset) + 32px) 0 48px;
   position: relative;
 }
 
+.hotel-rooms-banner .eyebrow {
+  display: block;
+  margin-bottom: 8px;
+}
+
 .rooms-back-link {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  width: fit-content;
   gap: 6px;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(255, 255, 255, 0.78);
   font-size: 13px;
+  line-height: 1.4;
   text-decoration: none;
-  margin-bottom: 20px;
+  margin-bottom: 18px;
   transition: color var(--transition-fast);
 }
 

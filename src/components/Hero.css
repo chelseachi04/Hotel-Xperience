@@ -206,17 +206,24 @@
 /* ----- Responsive ----- */
 @media (max-width: 768px) {
   .hero {
-    min-height: 85vh;
+    min-height: 82vh;
+    min-height: 82svh;
+    justify-content: space-between;
+    padding-top: 20px;
   }
 
   .hero__location {
-    right: 20px;
-    top: 20px;
-    font-size: 9px;
+    position: static;
+    align-self: flex-end;
+    margin: 0 16px 28px;
+    font-size: 10px;
+    letter-spacing: 1.8px;
+    padding: 6px 14px;
   }
 
   .hero__content {
-    padding-bottom: 80px;
+    padding-bottom: 72px;
+    align-items: flex-end;
   }
 
   .hero__heading {
@@ -233,13 +240,16 @@
 
   .hero__btn {
     padding: 12px 20px;
-    font-size: 12.5px;
+    font-size: 13px;
+    white-space: normal;
+    text-align: center;
   }
 }
 
 @media (max-width: 480px) {
   .hero {
-    min-height: 80vh;
+    min-height: 78vh;
+    min-height: 78svh;
   }
 
   .hero__heading {

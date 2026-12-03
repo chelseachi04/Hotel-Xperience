@@ -7,6 +7,7 @@ import {
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabaseClient';
+import ThemeToggle from '../components/ThemeToggle';
 import logoImg from '../assets/logo.jpg';
 import './SignIn.css';
 
@@ -239,6 +240,9 @@ export default function SignIn({ defaultMode = 'signin' }) {
 
   return (
     <div className="auth-page">
+      <div className="auth-theme-toggle-bar">
+        <ThemeToggle />
+      </div>
       <div className="auth-container">
         {/* Auth Brand Header */}
         <div className="auth-header">

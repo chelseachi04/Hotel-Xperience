@@ -48,6 +48,7 @@ import {
 import { hotelService } from '../../services/hotelService';
 import { applicationService } from '../../services/applicationService';
 import { userService } from '../../services/userService';
+import ThemeToggle from '../../components/ThemeToggle';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import logoImg from '../../assets/logo.jpg';
 import './AdminDashboard.css';
@@ -912,6 +913,7 @@ export default function AdminDashboard() {
           </div>
 
           <div className="adm-header__right">
+            <ThemeToggle />
             {/* Notification Bell */}
             <div className="adm-header__bell-wrapper">
               <button

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { sampleHotels, useHotels } from '../data/hotels';
 import { useAuth } from '../context/AuthContext';
+import { getDefaultStayDates, getRelativeDateStr, getNextDayStr } from '../utils/dateUtils';
 import './ExploreHotels.css';
 
 const amenityIcons = {
@@ -63,7 +64,8 @@ export default function ExploreHotels() {
   const [selectedAmenities, setSelectedAmenities] = useState([]);
   const [minRating, setMinRating] = useState(0);
   const [sortBy, setSortBy] = useState('recommended');
-  const [dates, setDates] = useState({ checkIn: '2026-10-20', checkOut: '2026-10-23' });
+  const todayStr = useMemo(() => getRelativeDateStr(0), []);
+  const [dates, setDates] = useState(() => getDefaultStayDates(1, 2));
   const [guests, setGuests] = useState('2 Guests, 1 Room');
   
   const { isFavorite, toggleFavorite } = useAuth();
@@ -861,7 +863,14 @@ export default function ExploreHotels() {
                   <input 
                     type="date" 
                     value={dates.checkIn}
-                    onChange={(e) => setDates(prev => ({ ...prev, checkIn: e.target.value }))}
+                    min={todayStr}
+                    onChange={(e) => {
+                      const nextIn = e.target.value;
+                      setDates((prev) => ({
+                        checkIn: nextIn,
+                        checkOut: prev.checkOut && nextIn < prev.checkOut ? prev.checkOut : getNextDayStr(nextIn),
+                      }));
+                    }}
                   />
                 </label>
                 <label>
@@ -869,6 +878,7 @@ export default function ExploreHotels() {
                   <input 
                     type="date" 
                     value={dates.checkOut}
+                    min={getNextDayStr(dates.checkIn)}
                     onChange={(e) => setDates(prev => ({ ...prev, checkOut: e.target.value }))}
                   />
                 </label>

@@ -9,11 +9,14 @@ const FONTS_CACHE = 'hx-fonts-v1';
 
 const PRECACHE_ASSETS = /* __HX_PRECACHE_ASSETS_START__ */ [] /* __HX_PRECACHE_ASSETS_END__ */;
 
-const ESSENTIAL_STATIC_URLS = [
+const MUTABLE_SHELL_URLS = [
   '/',
   '/index.html',
   '/offline.html',
   '/manifest.webmanifest',
+];
+
+const STATIC_ICON_URLS = [
   '/logo.jpg',
   '/icons/icon-192x192.png',
   '/icons/icon-512x512.png',
@@ -26,7 +29,7 @@ const ESSENTIAL_STATIC_URLS = [
 
 function getPrecacheList() {
   const injected = Array.isArray(PRECACHE_ASSETS) ? PRECACHE_ASSETS : [];
-  return Array.from(new Set([...ESSENTIAL_STATIC_URLS, ...injected]));
+  return Array.from(new Set([...MUTABLE_SHELL_URLS, ...STATIC_ICON_URLS, ...injected]));
 }
 
 self.addEventListener('install', (event) => {
@@ -37,13 +40,14 @@ self.addEventListener('install', (event) => {
       await Promise.all(
         urls.map(async (url) => {
           try {
-            const req = new Request(url, { cache: 'reload' });
+            const isMutable = MUTABLE_SHELL_URLS.includes(url);
+            const req = isMutable ? new Request(url, { cache: 'reload' }) : new Request(url);
             const res = await fetch(req);
             if (res.ok) {
               await cache.put(url, res);
             }
           } catch {
-            // Individual asset failure shouldn't brick SW installation in dev mode
+            // Individual non-critical asset failure shouldn't fail SW install
           }
         })
       );
@@ -87,6 +91,30 @@ function isGoogleFontRequest(url) {
   );
 }
 
+async function fetchWithTimeout(request, timeoutMs = 6000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(request, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getOfflineFallbackResponse() {
+  const cache = await caches.open(APP_CACHE);
+  const exact = await cache.match('/offline.html', { ignoreSearch: true });
+  if (exact) return exact;
+
+  const anyMatch = await caches.match('/offline.html', { ignoreSearch: true });
+  if (anyMatch) return anyMatch;
+
+  return new Response(
+    '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline — HOTEL XPERIENCE</title></head><body style="font-family:sans-serif;background:#F8F7F1;color:#292C26;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center"><div><h1>You are offline</h1><p>Live hotel availability, authentication, and bookings require an internet connection.</p><button onclick="window.location.reload()" style="margin-top:16px;padding:12px 24px;border-radius:999px;border:none;background:#244638;color:#fff;font-weight:600;cursor:pointer">Try Again</button></div></body></html>',
+    { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+  );
+}
+
 async function cacheFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
   const cached = await cache.match(request);
@@ -127,60 +155,58 @@ async function staleWhileRevalidate(request, cacheName) {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
 
-  // Only handle GET requests
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-
-  // Only handle http/https
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
-  // Never intercept or cache Supabase / API calls — preserve live backend integrity
+  // Preserve live Supabase & API integrity — never intercept or fake backend responses
   if (isSupabaseOrBackendRequest(url)) return;
 
-  // Never cache the service worker script itself
+  // Never intercept sw.js itself
   if (url.origin === self.location.origin && url.pathname === '/sw.js') return;
 
-  // Google Fonts: Stale-While-Revalidate
   if (isGoogleFontRequest(url)) {
     event.respondWith(staleWhileRevalidate(request, FONTS_CACHE));
     return;
   }
 
-  // Only handle same-origin requests from here on
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests: Network-first with offline fallback page
+  // Navigation requests (including uncached routes): Network-first with timeout -> branded offline fallback
   if (request.mode === 'navigate') {
     event.respondWith(
       (async () => {
         try {
-          const networkResponse = await fetch(request);
+          const networkResponse = await fetchWithTimeout(request, 6000);
+          if (networkResponse && networkResponse.ok) {
+            return networkResponse;
+          }
+          if (networkResponse && networkResponse.status >= 500) {
+            return await getOfflineFallbackResponse();
+          }
           return networkResponse;
         } catch {
-          const cache = await caches.open(APP_CACHE);
-          const offlineFallback = await cache.match('/offline.html');
-          if (offlineFallback) {
-            return offlineFallback;
-          }
-          return new Response(
-            '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline — HOTEL XPERIENCE</title></head><body style="font-family:sans-serif;background:#F8F7F1;color:#292C26;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center"><div><h1>You are offline</h1><p>Please check your internet connection and try again.</p></div></body></html>',
-            { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
-          );
+          return await getOfflineFallbackResponse();
         }
       })()
     );
     return;
   }
 
-  // Vite hashed build assets (/assets/*): Cache-first
+  // Immutable Vite hashed bundles (/assets/*): Cache-first
   if (url.pathname.startsWith('/assets/')) {
     event.respondWith(cacheFirst(request, APP_CACHE));
     return;
   }
 
-  // PWA icons & splash assets: Cache-first
-  if (url.pathname.startsWith('/icons/') || url.pathname.startsWith('/splash/') || url.pathname === '/logo.jpg') {
+  // PWA icons, splash screens, logo, and offline.html: Cache-first
+  if (
+    url.pathname.startsWith('/icons/') ||
+    url.pathname.startsWith('/splash/') ||
+    url.pathname === '/logo.jpg' ||
+    url.pathname === '/offline.html'
+  ) {
     event.respondWith(cacheFirst(request, APP_CACHE));
     return;
   }
@@ -191,7 +217,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Manifest & remaining static assets: Stale-While-Revalidate
   if (url.pathname === '/manifest.webmanifest') {
     event.respondWith(staleWhileRevalidate(request, APP_CACHE));
   }

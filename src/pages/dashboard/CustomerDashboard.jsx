@@ -11,6 +11,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { sampleHotels, useHotels } from '../../data/hotels';
 import { bookingService, getHotelLocalDate } from '../../services/bookingService';
+import ThemeToggle from '../../components/ThemeToggle';
 import logoImg from '../../assets/logo.jpg';
 import './CustomerDashboard.css';
 
@@ -430,6 +431,7 @@ export default function CustomerDashboard() {
             </div>
           </div>
           <div className="dash-header__right">
+            <ThemeToggle />
             <button
               className="dash-header__bell"
               onClick={() => { handleSectionChange('notifications'); markAllAsRead(); }}
@@ -784,6 +786,20 @@ export default function CustomerDashboard() {
                       </span>
                     </div>
                   </div>
+                </div>
+
+                {/* Appearance / Theme Preference */}
+                <div className="dash-profile-card">
+                  <div className="dash-profile-card__header">
+                    <div className="dash-profile-card__icon-box">
+                      <Sparkles size={18} />
+                    </div>
+                    <div>
+                      <h3 className="dash-profile-card__title">Appearance</h3>
+                      <p className="dash-profile-card__desc">Choose Light Mode or Dark Mode across HOTEL XPERIENCE.</p>
+                    </div>
+                  </div>
+                  <ThemeToggle variant="row" />
                 </div>
 
                 {/* Personal Information Form */}

@@ -21,6 +21,7 @@ import {
 import { roomService } from '../../services/roomService';
 import { hotelService } from '../../services/hotelService';
 import { bookingService, getHotelLocalDate } from '../../services/bookingService';
+import ThemeToggle from '../../components/ThemeToggle';
 import logoImg from '../../assets/logo.jpg';
 import './ManagerDashboard.css';
 
@@ -890,6 +891,7 @@ export default function ManagerDashboard() {
             </div>
           </div>
           <div className="mgr-header__right">
+            <ThemeToggle />
             <button className="mgr-header__bell" onClick={() => handleNav('notifications')} id="mgr-bell">
               <Bell size={20} />
               {unreadCount > 0 && <span className="mgr-header__bell-badge">{unreadCount > 9 ? '9+' : unreadCount}</span>}

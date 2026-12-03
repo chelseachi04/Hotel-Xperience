@@ -1,11 +1,11 @@
 /**
- * Registers the PWA Service Worker in production builds and tracks
- * installability events without altering the existing UI.
+ * Registers the PWA Service Worker immediately in production builds
+ * so the app shell and offline fallback are cached without waiting
+ * for large photography assets on slow mobile connections.
  */
 export function registerServiceWorker() {
   if (typeof window === 'undefined') return;
 
-  // Capture browser install prompt cleanly for supported Android & Desktop browsers
   window.addEventListener('beforeinstallprompt', (event) => {
     window.__hxDeferredInstallPrompt = event;
   });
@@ -17,20 +17,22 @@ export function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
 
   if (import.meta.env.DEV) {
-    // Avoid stale preview service workers interfering with Vite HMR in dev mode
-    navigator.serviceWorker.getRegistrations().then((registrations) => {
-      for (const reg of registrations) {
-        reg.unregister();
-      }
-    }).catch(() => {});
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((registrations) => {
+        for (const reg of registrations) {
+          reg.unregister();
+        }
+      })
+      .catch(() => {});
     return;
   }
 
-  window.addEventListener('load', () => {
+  const register = () => {
     navigator.serviceWorker
-      .register('/sw.js', { scope: '/' })
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
       .then((registration) => {
-        // Check for SW updates periodically when user returns to the app
+        // Trigger update check whenever user returns to the app
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') {
             registration.update().catch(() => {});
@@ -40,5 +42,11 @@ export function registerServiceWorker() {
       .catch((err) => {
         console.warn('Service worker registration failed:', err);
       });
-  });
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', register, { once: true });
+  } else {
+    register();
+  }
 }

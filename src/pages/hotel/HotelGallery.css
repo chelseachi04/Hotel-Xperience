@@ -11,18 +11,25 @@
 .hotel-gallery-banner {
   background: linear-gradient(135deg, #182820 0%, #0d1612 100%);
   color: var(--color-white);
-  padding: 110px 0 48px;
+  padding: calc(var(--hotel-header-offset) + 32px) 0 48px;
   position: relative;
 }
 
+.hotel-gallery-banner .eyebrow {
+  display: block;
+  margin-bottom: 8px;
+}
+
 .gallery-back-link {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  width: fit-content;
   gap: 6px;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(255, 255, 255, 0.78);
   font-size: 13px;
+  line-height: 1.4;
   text-decoration: none;
-  margin-bottom: 20px;
+  margin-bottom: 18px;
   transition: color var(--transition-fast);
 }
 
@@ -48,6 +55,13 @@
 
 .hotel-gallery-content {
   padding-top: 36px;
+}
+
+.gallery-accordion-hint {
+  font-size: 13px;
+  color: var(--color-muted);
+  margin: 0 0 16px;
+  line-height: 1.5;
 }
 
 /* Category Filter Tabs */

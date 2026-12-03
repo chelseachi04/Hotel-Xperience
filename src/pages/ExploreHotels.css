@@ -66,6 +66,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .explore-field--clickable {
@@ -178,15 +179,17 @@
 .explore-actions {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   margin-left: auto;
+  flex-wrap: wrap;
 }
 
 .btn-filter-toggle {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 8px 16px;
+  padding: 9px 14px;
   font-size: 12.5px;
   font-weight: 500;
   color: var(--color-charcoal);
@@ -195,6 +198,8 @@
   border-radius: var(--radius-md);
   cursor: pointer;
   transition: all var(--transition-fast);
+  white-space: nowrap;
+  min-height: 40px;
 }
 
 .btn-filter-toggle:hover,
@@ -210,10 +215,16 @@
   gap: 8px;
   font-size: 13px;
   color: var(--color-warm-gray);
+  min-width: 0;
+}
+
+.explore-sort__label {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .explore-sort__select {
-  padding: 6px 12px;
+  padding: 8px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-light-border);
   background: var(--color-white);
@@ -222,6 +233,8 @@
   color: var(--color-charcoal);
   cursor: pointer;
   outline: none;
+  min-height: 40px;
+  max-width: 100%;
 }
 
 /* Price Range Slider Box */
@@ -415,6 +428,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
   margin-bottom: 24px;
 }
 
@@ -434,8 +449,10 @@
   text-transform: uppercase;
   color: var(--color-forest);
   background-color: rgba(36, 70, 56, 0.08);
-  padding: 4px 12px;
+  padding: 5px 12px;
   border-radius: var(--radius-full);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* Hotel Grid */
@@ -1151,8 +1168,18 @@
 }
 
 @media (max-width: 768px) {
+  .explore-search-card {
+    padding: 18px 16px;
+  }
+
   .explore-search-grid {
     grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .explore-field--clickable {
+    margin: 0;
+    padding: 0;
   }
 
   .explore-grid {
@@ -1161,13 +1188,43 @@
 
   .explore-subcontrols {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
+    gap: 14px;
   }
 
   .explore-actions {
     margin-left: 0;
     width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .btn-filter-toggle {
+    flex: 1 1 calc(50% - 5px);
+    min-width: 0;
+  }
+
+  .explore-sort {
+    flex: 1 1 100%;
+    width: 100%;
     justify-content: space-between;
+    gap: 10px;
+  }
+
+  .explore-sort__select {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .explore-price-slider-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .explore-amenities-list {
+    grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
   }
 
   .hotel-modal__header {
@@ -1179,6 +1236,16 @@
   }
 
   .hotel-modal__amenities-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .explore-amenities-list {
+    grid-template-columns: 1fr;
+  }
+
+  .dates-input-row {
     grid-template-columns: 1fr;
   }
 }

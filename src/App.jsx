@@ -2,12 +2,14 @@ import { BrowserRouter, Routes, Route, Navigate, Outlet, useParams, useSearchPar
 import { useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { NotificationProvider } from './context/NotificationContext';
+import { ThemeProvider } from './context/ThemeContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ScrollToTop from './components/ScrollToTop';
 import AuthModal from './components/AuthModal';
 import BookingReceiptModal from './components/BookingReceiptModal';
 import MobileBottomNav from './components/MobileBottomNav';
+import OfflineBanner from './components/OfflineBanner';
 import ProtectedRoute from './components/ProtectedRoute';
 import Home from './pages/Home';
 import ExploreHotels from './pages/ExploreHotels';
@@ -65,13 +67,15 @@ function OpenAuthHandler() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <NotificationProvider>
+    <ThemeProvider>
+      <BrowserRouter>
+        <AuthProvider>
+          <NotificationProvider>
           <ScrollToTop />
           <OpenAuthHandler />
           <AuthModal />
           <BookingReceiptModal />
+          <OfflineBanner />
           <MobileBottomNav />
           <Routes>
             {/* Main Website Pages */}
@@ -253,8 +257,9 @@ export default function App() {
             <Route path="/auth/*" element={<Navigate to="/" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </NotificationProvider>
-      </AuthProvider>
-    </BrowserRouter>
+          </NotificationProvider>
+        </AuthProvider>
+      </BrowserRouter>
+    </ThemeProvider>
   );
 }

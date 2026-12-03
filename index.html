@@ -12,6 +12,20 @@
     <meta name="apple-mobile-web-app-title" content="Xperience" />
     <title>HOTEL XPERIENCE — Find Your Perfect Stay in Abraka</title>
 
+    <!-- Prevent theme flash before React mounts -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('hx_theme');
+          var theme = (saved === 'dark' || saved === 'light') ? saved : 'light';
+          document.documentElement.setAttribute('data-theme', theme);
+          document.documentElement.style.colorScheme = theme;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#101714' : '#244638');
+        } catch (e) {}
+      })();
+    </script>
+
     <!-- Web App Manifest -->
     <link rel="manifest" href="/manifest.webmanifest" />
 

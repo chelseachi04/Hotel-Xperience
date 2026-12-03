@@ -1,0 +1,565 @@
+/* ==========================================================
+   HOTEL XPERIENCE — App-Wide Dark Mode Palette & Overrides
+   Preserves forest green & warm gold luxury brand identity.
+   Hotel images remain completely unaltered.
+   ========================================================== */
+
+:root[data-theme='dark'] {
+  --color-bg: #0f1512;
+  --color-bg-alt: #151e19;
+  --color-surface: #18221d;
+  --color-surface-alt: #1d2923;
+  --color-surface-elevated: #202e27;
+  --color-forest: #2d6a4f;
+  --color-forest-light: #388160;
+  --color-forest-surface: rgba(110, 231, 183, 0.12);
+  --color-forest-accent: #7bba96;
+  --color-charcoal: #f1efe8;
+  --color-gold: #c9b26f;
+  --color-gold-light: #dfd09e;
+  --color-sage: #9cb092;
+  --color-sage-bg: #18231d;
+  --color-sage-section: #131c17;
+  --color-warm-gray: #c2c4b8;
+  --color-muted: #989b8f;
+  --color-light-border: #2a3a31;
+  --color-footer-bg: #090d0b;
+  --color-overlay: rgba(6, 10, 8, 0.72);
+
+  --shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 12px 36px rgba(0, 0, 0, 0.52);
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.36);
+
+  /* Manager & Admin Portal tokens */
+  --mgr-bg: #0f1512;
+  --mgr-card-bg: #18221d;
+  --mgr-border: #2a3a31;
+  --mgr-border-light: #223028;
+  --mgr-text-main: #f1efe8;
+  --mgr-text-muted: #b8bdb5;
+  --mgr-text-subtle: #8d968e;
+  --mgr-forest-primary: #2d6a4f;
+
+  --adm-bg: #0f1512;
+  --adm-card-bg: #18221d;
+  --adm-border: #2a3a31;
+  --adm-border-light: #223028;
+  --adm-text-main: #f1efe8;
+  --adm-text-muted: #b8bdb5;
+  --adm-text-subtle: #8d968e;
+  --adm-forest-primary: #2d6a4f;
+  --adm-forest-light: rgba(110, 231, 183, 0.14);
+}
+
+/* ── Global Elements ─────────────────────────────────────── */
+[data-theme='dark'] body {
+  background-color: var(--color-bg);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] ::-webkit-scrollbar-track {
+  background: var(--color-bg);
+}
+
+[data-theme='dark'] ::-webkit-scrollbar-thumb {
+  background: #2f4037;
+}
+
+[data-theme='dark'] .btn-light {
+  background-color: #f4f2ea;
+  color: #19241e;
+}
+
+[data-theme='dark'] .btn-light:hover {
+  background-color: #ffffff;
+}
+
+[data-theme='dark'] .btn-outline {
+  color: var(--color-charcoal);
+  border-color: var(--color-light-border);
+}
+
+[data-theme='dark'] .btn-outline:hover {
+  border-color: var(--color-gold);
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+[data-theme='dark'] input,
+[data-theme='dark'] select,
+[data-theme='dark'] textarea {
+  color-scheme: dark;
+}
+
+/* ── Main Navbar & Hotel Navbar & Mobile Bottom Nav ──────── */
+[data-theme='dark'] .navbar {
+  background-color: rgba(15, 21, 18, 0.92);
+  border-bottom-color: rgba(42, 58, 49, 0.6);
+}
+
+[data-theme='dark'] .navbar--scrolled {
+  border-bottom-color: var(--color-light-border);
+  background-color: rgba(15, 21, 18, 0.97);
+}
+
+[data-theme='dark'] .navbar__list-hotel-btn {
+  color: #8fd3ad;
+  border-color: var(--color-light-border);
+}
+
+[data-theme='dark'] .navbar__list-hotel-btn:hover {
+  border-color: #7bba96;
+  background-color: rgba(123, 186, 150, 0.1);
+}
+
+[data-theme='dark'] .navbar__dashboard-link {
+  color: #8fd3ad;
+  background: rgba(123, 186, 150, 0.12);
+  border-color: rgba(123, 186, 150, 0.25);
+}
+
+[data-theme='dark'] .navbar__toggle:hover,
+[data-theme='dark'] .hotel-navbar__toggle:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme='dark'] .navbar__drawer,
+[data-theme='dark'] .navbar__drawer-footer,
+[data-theme='dark'] .hotel-navbar__drawer,
+[data-theme='dark'] .hotel-navbar__drawer-footer {
+  background-color: var(--color-surface);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .navbar__drawer-dash-link {
+  background: var(--color-surface-elevated);
+  color: #8fd3ad;
+}
+
+[data-theme='dark'] .navbar__drawer-close:hover,
+[data-theme='dark'] .hotel-navbar__drawer-close:hover {
+  background: #27362e;
+  color: #ffffff;
+}
+
+[data-theme='dark'] .hotel-navbar {
+  background-color: rgba(15, 21, 18, 0.94);
+  border-bottom-color: var(--color-light-border);
+}
+
+[data-theme='dark'] .hotel-navbar--scrolled {
+  background-color: rgba(15, 21, 18, 0.98);
+}
+
+[data-theme='dark'] .hotel-navbar__hotel-name,
+[data-theme='dark'] .hotel-navbar__hotel-badge {
+  color: #8fd3ad;
+}
+
+[data-theme='dark'] .hotel-navbar__hotel-badge {
+  background-color: rgba(123, 186, 150, 0.14);
+}
+
+[data-theme='dark'] .hotel-navbar__pills-wrapper {
+  background: rgba(18, 26, 22, 0.98);
+  border-top-color: var(--color-light-border);
+}
+
+[data-theme='dark'] .hotel-sticky-bottom-bar {
+  background: rgba(18, 26, 22, 0.96);
+  border-top-color: var(--color-light-border);
+}
+
+[data-theme='dark'] .mobile-bottom-nav {
+  background-color: rgba(16, 23, 20, 0.95);
+  border-top-color: var(--color-light-border);
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme='dark'] .mobile-bottom-nav__item {
+  color: #93a199;
+}
+
+[data-theme='dark'] .mobile-bottom-nav__item--active,
+[data-theme='dark'] .mobile-bottom-nav__item--active .mobile-bottom-nav__label {
+  color: #8fd3ad;
+}
+
+[data-theme='dark'] .mobile-bottom-nav__dot {
+  background-color: #8fd3ad;
+  box-shadow: 0 0 6px rgba(143, 211, 173, 0.6);
+}
+
+/* ── Notification Bell ───────────────────────────────────── */
+[data-theme='dark'] .notif-bell-btn,
+[data-theme='dark'] .notif-bell__btn {
+  background-color: var(--color-surface);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .notif-bell-btn:hover {
+  border-color: #7bba96;
+  color: #8fd3ad;
+  background-color: var(--color-forest-surface);
+}
+
+[data-theme='dark'] .notif-badge {
+  border-color: var(--color-surface);
+}
+
+[data-theme='dark'] .notif-dropdown,
+[data-theme='dark'] .notif-bell__dropdown {
+  background-color: var(--color-surface);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .notif-dropdown__header {
+  background-color: var(--color-surface-elevated);
+  border-bottom-color: var(--color-light-border);
+}
+
+[data-theme='dark'] .notif-item:hover,
+[data-theme='dark'] .notif-bell__item:hover {
+  background-color: var(--color-surface-elevated);
+}
+
+/* ── Home Sections & Generic Surfaces ────────────────────── */
+[data-theme='dark'] .search-panel,
+[data-theme='dark'] .search-panel__dropdown,
+[data-theme='dark'] .hotel-card,
+[data-theme='dark'] .benefit-card,
+[data-theme='dark'] .stay-card,
+[data-theme='dark'] .faq-item,
+[data-theme='dark'] .faq-contact-box {
+  background-color: var(--color-surface);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .search-panel__option:hover,
+[data-theme='dark'] .search-panel__option--active {
+  background-color: var(--color-surface-elevated);
+  color: #8fd3ad;
+}
+
+[data-theme='dark'] .hotel-card__fav {
+  background-color: rgba(20, 29, 24, 0.85);
+  color: #f1efe8;
+}
+
+[data-theme='dark'] .hotel-card__price-btn,
+[data-theme='dark'] .hotel-card__cta {
+  color: #8fd3ad;
+}
+
+/* ── Footer in Dark Mode ─────────────────────────────────── */
+[data-theme='dark'] .footer {
+  background-color: #090e0b;
+  border-top: 1px solid var(--color-light-border);
+}
+
+[data-theme='dark'] .footer__col--brand {
+  border-color: var(--color-light-border);
+}
+
+[data-theme='dark'] .footer__col--legal,
+[data-theme='dark'] .footer__bottom {
+  border-top-color: var(--color-light-border);
+}
+
+/* ── Explore Hotels ──────────────────────────────────────── */
+[data-theme='dark'] .explore-hero {
+  background: linear-gradient(180deg, #16211c 0%, var(--color-bg) 100%);
+}
+
+[data-theme='dark'] .explore-search-card,
+[data-theme='dark'] .explore-card,
+[data-theme='dark'] .explore-amenity-chip,
+[data-theme='dark'] .explore-sort__select,
+[data-theme='dark'] .hotel-modal,
+[data-theme='dark'] .dates-modal {
+  background-color: var(--color-surface);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .explore-price-slider-box,
+[data-theme='dark'] .explore-amenities-tray {
+  background-color: var(--color-bg-alt);
+  border-color: var(--color-light-border);
+}
+
+[data-theme='dark'] .explore-input,
+[data-theme='dark'] .explore-select,
+[data-theme='dark'] .explore-field__display,
+[data-theme='dark'] .dates-input-row input,
+[data-theme='dark'] .dates-guests-row select {
+  background-color: var(--color-surface-elevated);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .explore-input:focus,
+[data-theme='dark'] .explore-select:focus {
+  background-color: #24342c;
+  border-color: #7bba96;
+}
+
+[data-theme='dark'] .btn-filter-toggle--active,
+[data-theme='dark'] .explore-amenity-chip--active,
+[data-theme='dark'] .badge-local {
+  background-color: rgba(123, 186, 150, 0.14);
+  border-color: rgba(123, 186, 150, 0.45);
+  color: #8fd3ad;
+}
+
+[data-theme='dark'] .slider-value,
+[data-theme='dark'] .explore-amenity-chip__icon,
+[data-theme='dark'] .explore-amenity-chip__check,
+[data-theme='dark'] .active-tag-reset {
+  color: #8fd3ad;
+}
+
+[data-theme='dark'] .explore-card__tag,
+[data-theme='dark'] .explore-card__amenity {
+  background-color: var(--color-surface-elevated);
+  border-color: var(--color-light-border);
+  color: var(--color-warm-gray);
+}
+
+/* ── Hotel Microsite (Overview, Rooms, Gallery, Wizard) ──── */
+[data-theme='dark'] .hotel-subtag,
+[data-theme='dark'] .sidebar-room-selected,
+[data-theme='dark'] .room-feat-chip,
+[data-theme='dark'] .hotel-nearby-card span,
+[data-theme='dark'] .room-spec-item svg,
+[data-theme='dark'] .rooms-guarantee-icon,
+[data-theme='dark'] .sidebar-assurance svg {
+  color: #8fd3ad;
+}
+
+[data-theme='dark'] .hotel-action-btn,
+[data-theme='dark'] .hotel-notice-banner,
+[data-theme='dark'] .hotel-sidebar-card,
+[data-theme='dark'] .hotel-room-card,
+[data-theme='dark'] .hotel-extra-item,
+[data-theme='dark'] .hotel-policy-card,
+[data-theme='dark'] .hotel-nearby-card,
+[data-theme='dark'] .gallery-tab-btn,
+[data-theme='dark'] .rooms-filter-btn,
+[data-theme='dark'] .detailed-room-card,
+[data-theme='dark'] .rooms-guarantee-box,
+[data-theme='dark'] .wizard-step-card,
+[data-theme='dark'] .wizard-summary-card,
+[data-theme='dark'] .wizard-summary-accordion,
+[data-theme='dark'] .room-choice-card,
+[data-theme='dark'] .addon-choice-card,
+[data-theme='dark'] .payment-method-card,
+[data-theme='dark'] .hotel-booking-card,
+[data-theme='dark'] .hotel-contact-card {
+  background-color: var(--color-surface);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .gallery-tab-btn--active,
+[data-theme='dark'] .rooms-filter-btn--active {
+  background-color: var(--color-forest);
+  border-color: var(--color-forest);
+  color: #ffffff;
+}
+
+[data-theme='dark'] .wizard-summary-accordion__body,
+[data-theme='dark'] .wizard-summary-item,
+[data-theme='dark'] .form-input,
+[data-theme='dark'] .form-select,
+[data-theme='dark'] .form-textarea {
+  background-color: var(--color-surface-elevated);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .hotel-map-embed-wrap {
+  background: #141c18;
+}
+
+/* ── About Us & Contact ──────────────────────────────────── */
+[data-theme='dark'] .about-hero,
+[data-theme='dark'] .contact-hero {
+  background: linear-gradient(180deg, #16211c 0%, var(--color-bg) 100%);
+}
+
+[data-theme='dark'] .about-highlight-card,
+[data-theme='dark'] .about-value-card,
+[data-theme='dark'] .about-team-card,
+[data-theme='dark'] .about-mission__quote-card,
+[data-theme='dark'] .contact-info-card,
+[data-theme='dark'] .contact-form-card {
+  background-color: var(--color-surface);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .about-highlight-card__icon,
+[data-theme='dark'] .about-value-card__icon,
+[data-theme='dark'] .contact-info-card__icon,
+[data-theme='dark'] .about-team__role {
+  color: #8fd3ad;
+}
+
+/* ── SignIn, AuthModal, HotelApplicationModal, Receipt ───── */
+[data-theme='dark'] .auth-card,
+[data-theme='dark'] .auth-modal-card,
+[data-theme='dark'] .init-modal-card,
+[data-theme='dark'] .init-modal-header,
+[data-theme='dark'] .init-modal-footer,
+[data-theme='dark'] .receipt-modal-container {
+  background-color: var(--color-surface);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .receipt-modal-toolbar {
+  background-color: var(--color-bg-alt);
+  border-bottom-color: var(--color-light-border);
+}
+
+[data-theme='dark'] .auth-tab--active,
+[data-theme='dark'] .auth-social-btn,
+[data-theme='dark'] .auth-input,
+[data-theme='dark'] .auth-select,
+[data-theme='dark'] .init-input,
+[data-theme='dark'] .init-select,
+[data-theme='dark'] .init-textarea {
+  background-color: var(--color-surface-elevated);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .auth-notice-box {
+  background-color: var(--color-surface-elevated);
+  border-color: var(--color-light-border);
+  color: var(--color-warm-gray);
+}
+
+[data-theme='dark'] .auth-error-banner {
+  background-color: rgba(185, 28, 28, 0.16);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+}
+
+/* ── Customer Dashboard & Profile ────────────────────────── */
+[data-theme='dark'] .dash,
+[data-theme='dark'] .dash-gate {
+  background-color: var(--color-bg);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .dash-header {
+  background-color: rgba(24, 34, 29, 0.94);
+  border-bottom-color: var(--color-light-border);
+}
+
+[data-theme='dark'] .dash-header__breadcrumb-current,
+[data-theme='dark'] .dash-section-header h1 {
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .dash-header__menu-btn,
+[data-theme='dark'] .dash-header__bell {
+  background-color: var(--color-surface-elevated);
+  border-color: var(--color-light-border);
+  color: #8fd3ad;
+}
+
+[data-theme='dark'] .dash-gate__inner,
+[data-theme='dark'] .dash-metric,
+[data-theme='dark'] .dash-card,
+[data-theme='dark'] .dash-booking-card,
+[data-theme='dark'] .dash-saved-card,
+[data-theme='dark'] .dash-profile-card,
+[data-theme='dark'] .dash-notif-item,
+[data-theme='dark'] .dash-help-card,
+[data-theme='dark'] .dash-danger-card,
+[data-theme='dark'] .dash-modal {
+  background-color: var(--color-surface);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .dash-input,
+[data-theme='dark'] .dash-select {
+  background-color: var(--color-surface-elevated);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .dash-metric__value,
+[data-theme='dark'] .dash-card__title,
+[data-theme='dark'] .dash-booking-card__hotel,
+[data-theme='dark'] .dash-profile-card__title {
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .dash-metric__label,
+[data-theme='dark'] .dash-section-header p,
+[data-theme='dark'] .dash-profile-card__desc {
+  color: var(--color-warm-gray);
+}
+
+[data-theme='dark'] .dash-notice {
+  background-color: rgba(217, 119, 6, 0.14);
+  border-color: rgba(245, 158, 11, 0.3);
+  color: #fcd34d;
+}
+
+/* ── Manager & Administrator Portals ─────────────────────── */
+[data-theme='dark'] .mgr-header,
+[data-theme='dark'] .adm-header {
+  background-color: rgba(24, 34, 29, 0.94);
+  border-bottom-color: var(--color-light-border);
+}
+
+[data-theme='dark'] .mgr-header__breadcrumb-hotel {
+  background-color: var(--color-surface-elevated);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .mgr-card,
+[data-theme='dark'] .mgr-stat-card,
+[data-theme='dark'] .mgr-room-card,
+[data-theme='dark'] .mgr-modal,
+[data-theme='dark'] .adm-card,
+[data-theme='dark'] .adm-stat-card,
+[data-theme='dark'] .adm-modal,
+[data-theme='dark'] .adm-notifications-menu {
+  background-color: var(--color-surface);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .mgr-table th,
+[data-theme='dark'] .adm-table th {
+  background-color: var(--color-surface-elevated);
+  color: var(--color-warm-gray);
+  border-bottom-color: var(--color-light-border);
+}
+
+[data-theme='dark'] .mgr-table td,
+[data-theme='dark'] .adm-table td {
+  border-bottom-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .mgr-input,
+[data-theme='dark'] .mgr-select,
+[data-theme='dark'] .mgr-textarea,
+[data-theme='dark'] .adm-input,
+[data-theme='dark'] .adm-select,
+[data-theme='dark'] .adm-textarea {
+  background-color: var(--color-surface-elevated);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}

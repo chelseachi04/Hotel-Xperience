@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Menu, X, KeyRound, ArrowRight, Home, Info, BedDouble, Image, Phone } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import NotificationBell from '../NotificationBell';
+import ThemeToggle from '../ThemeToggle';
 import logoImg from '../../assets/logo.jpg';
 import './HotelNavbar.css';
 
@@ -112,6 +113,7 @@ export default function HotelNavbar({ hotel, onOpenContact, onOpenBooking }) {
 
           {/* Desktop Right CTA */}
           <div className="hotel-navbar__actions">
+            <ThemeToggle />
             <NotificationBell />
             <Link
               to={`${basePath}/book`}
@@ -124,6 +126,7 @@ export default function HotelNavbar({ hotel, onOpenContact, onOpenBooking }) {
 
           {/* Mobile Right Controls: Compact Book Button & Hamburger */}
           <div className="hotel-navbar__mobile-right">
+            <ThemeToggle />
             <Link
               to={`${basePath}/book`}
               className="hotel-navbar__mobile-book-btn"
@@ -259,6 +262,9 @@ export default function HotelNavbar({ hotel, onOpenContact, onOpenBooking }) {
                 <span>Contact Desk</span>
               </button>
             </nav>
+            <div style={{ marginTop: '14px' }}>
+              <ThemeToggle variant="row" />
+            </div>
           </div>
 
           {/* Drawer Footer CTA */}

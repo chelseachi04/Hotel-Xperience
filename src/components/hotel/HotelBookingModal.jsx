@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
 import { X, Calendar, User, CheckCircle2, ShieldCheck, ArrowRight } from 'lucide-react';
+import { getDefaultStayDates } from '../../utils/dateUtils';
 import './HotelBookingModal.css';
 
 export default function HotelBookingModal({ hotel, selectedRoom, bookingState, isOpen, onClose }) {
-  const [arrival, setArrival] = useState(bookingState?.arrival || '2026-10-24');
-  const [departure, setDeparture] = useState(bookingState?.departure || '2026-10-27');
+  const defaultDates = getDefaultStayDates(1, 2);
+  const [arrival, setArrival] = useState(bookingState?.arrival || defaultDates.checkIn);
+  const [departure, setDeparture] = useState(bookingState?.departure || defaultDates.checkOut);
   const [guests, setGuests] = useState(bookingState?.guests || '2 Guests, 1 Room');
   const [room, setRoom] = useState(selectedRoom || (hotel.rooms ? hotel.rooms[0] : null));
 

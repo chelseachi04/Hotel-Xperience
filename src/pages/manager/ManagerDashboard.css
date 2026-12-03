@@ -256,7 +256,7 @@
 /* ── Top Header Bar ───────────────────────────────────────────────────── */
 .mgr-header {
   height: 68px;
-  background: #ffffff;
+  background: var(--color-surface);
   border-bottom: 1px solid var(--mgr-border);
   padding: 0 32px;
   display: flex;
@@ -264,7 +264,7 @@
   justify-content: space-between;
   position: sticky;
   top: 0;
-  z-index: 40;
+  z-index: 900;
 }
 
 .mgr-header__breadcrumb {

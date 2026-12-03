@@ -7,6 +7,7 @@ import {
   Coffee, Shield, Star, Tv, Wind
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import ExpandableGalleryAccordion from '../../components/hotel/ExpandableGalleryAccordion';
 import './HotelOverview.css';
 
 function getHeroTodayStr() {
@@ -207,35 +208,39 @@ export default function HotelOverview() {
           </div>
         )}
 
-        {/* Secondary Quick Gallery Grid (Screenshot 1: 1 large main image + 2 stacked side images) */}
-        <div className="hotel-quick-gallery">
-          <div className="hotel-quick-gallery__main">
-            <img 
-              src={hotel.secondaryGallery?.main || hotel.image} 
-              alt={`${hotel.name} main showcase`} 
-              className="quick-gallery-img"
-            />
-          </div>
-          <div className="hotel-quick-gallery__side">
-            <div className="quick-gallery-top">
-              <img 
-                src={hotel.secondaryGallery?.top || '/images/room-deluxe.jpg'} 
-                alt={`${hotel.name} room preview`} 
-                className="quick-gallery-img"
-              />
-            </div>
-            <div className="quick-gallery-bottom">
-              <img 
-                src={hotel.secondaryGallery?.bottom || '/images/resort-lounge.jpg'} 
-                alt={`${hotel.name} dining and grounds`} 
-                className="quick-gallery-img"
-              />
-              <Link to={`/hotels/${hotel.slug}/gallery`} className="btn-view-gallery-overlay">
+        {/* Interactive Expandable Showcase Gallery */}
+        <div className="hotel-quick-gallery-wrap">
+          <ExpandableGalleryAccordion
+            variant="overview"
+            chunkSize={3}
+            images={[
+              {
+                id: 'overview-main',
+                url: hotel.secondaryGallery?.main || hotel.image,
+                caption: `${hotel.name} — Property Showcase`,
+                category: 'Showcase',
+              },
+              {
+                id: 'overview-top',
+                url: hotel.secondaryGallery?.top || '/images/room-deluxe.jpg',
+                caption: `${hotel.name} — Suites & Rooms`,
+                category: 'Rooms',
+              },
+              {
+                id: 'overview-bottom',
+                url: hotel.secondaryGallery?.bottom || '/images/resort-lounge.jpg',
+                caption: `${hotel.name} — Dining & Grounds`,
+                category: 'Grounds',
+              },
+            ]}
+            footerAction={
+              <Link to={`/hotels/${hotel.slug}/gallery`} className="btn-view-gallery-inline">
                 <ImageIcon size={14} />
-                <span>View gallery</span>
+                <span>View full gallery</span>
+                <ArrowRight size={13} />
               </Link>
-            </div>
-          </div>
+            }
+          />
         </div>
 
         {/* Illustrative Notice Banner */}

@@ -37,7 +37,7 @@ export default function Footer() {
             A better stay starts with a little local knowledge.
           </p>
           <div className="footer__location">
-            <MapPin size={13} strokeWidth={1.5} />
+            <MapPin size={13} strokeWidth={1.75} />
             <span>Abraka, Delta State, Nigeria</span>
           </div>
         </div>
@@ -61,11 +61,10 @@ export default function Footer() {
             {helpLinks.map((link) => (
               <li key={link.label}>
                 {link.action === 'auth' ? (
-                  <button 
-                    type="button" 
-                    onClick={() => openAuth('signin')} 
-                    className="footer__link"
-                    style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', textAlign: 'left', cursor: 'pointer' }}
+                  <button
+                    type="button"
+                    onClick={() => openAuth('signin')}
+                    className="footer__link footer__link--btn"
                   >
                     {link.label}
                   </button>
@@ -78,7 +77,7 @@ export default function Footer() {
         </div>
 
         {/* Column 4: The fine print */}
-        <div className="footer__col">
+        <div className="footer__col footer__col--legal">
           <h4 className="footer__col-title">The fine print</h4>
           <ul className="footer__links">
             {legalLinks.map((link) => (
@@ -97,10 +96,12 @@ export default function Footer() {
             © 2026 HOTEL XPERIENCE. Thoughtfully local.
           </span>
           <span className="footer__meta">
-            All rights reserved · Premium hotel bookings & management.
+            All rights reserved · Premium hotel bookings &amp; management.
           </span>
           <span className="footer__admin">
-            <Link to="/manager/dashboard" style={{ color: 'inherit', textDecoration: 'none' }}>Hotel Manager Portal</Link>
+            <Link to="/manager/dashboard" className="footer__admin-link">
+              Hotel Manager Portal
+            </Link>
           </span>
         </div>
       </div>

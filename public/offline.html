@@ -5,6 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#244638" />
     <title>Offline — HOTEL XPERIENCE</title>
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('hx_theme');
+          var theme = (saved === 'dark' || saved === 'light') ? saved : 'light';
+          document.documentElement.setAttribute('data-theme', theme);
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#101714' : '#244638');
+        } catch (e) {}
+      })();
+    </script>
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32x32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <style>
@@ -19,12 +30,25 @@
       :root {
         --bg: #f8f7f1;
         --bg-card: #ffffff;
+        --bg-pill: #f0efe7;
         --forest: #244638;
         --forest-hover: #2d5745;
         --charcoal: #292c26;
         --muted: #6b6b60;
         --gold: #b8a46a;
         --border: #e2e0d4;
+      }
+
+      :root[data-theme='dark'] {
+        --bg: #0f1512;
+        --bg-card: #18221d;
+        --bg-pill: #202e27;
+        --forest: #2d6a4f;
+        --forest-hover: #388160;
+        --charcoal: #f1efe8;
+        --muted: #b8bdb5;
+        --gold: #c9b26f;
+        --border: #2a3a31;
       }
 
       html,
@@ -49,9 +73,9 @@
         background: var(--bg-card);
         border: 1px solid var(--border);
         border-radius: 16px;
-        padding: 36px 28px;
+        padding: 36px 26px;
         text-align: center;
-        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
       }
 
       .offline-logo {
@@ -61,7 +85,7 @@
         margin: 0 auto 20px;
         display: block;
         border: 1px solid rgba(184, 164, 106, 0.45);
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
       }
 
       .offline-eyebrow {
@@ -93,14 +117,15 @@
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        padding: 6px 14px;
+        padding: 7px 14px;
         border-radius: 9999px;
-        background: #f0efe7;
+        background: var(--bg-pill);
         border: 1px solid var(--border);
         font-size: 12.5px;
         font-weight: 500;
         color: var(--muted);
         margin-bottom: 24px;
+        max-width: 100%;
       }
 
       .offline-dot {
@@ -108,6 +133,7 @@
         height: 8px;
         border-radius: 50%;
         background-color: #d97706;
+        flex-shrink: 0;
       }
 
       .offline-actions {
@@ -145,7 +171,7 @@
       }
 
       .offline-btn--secondary:hover {
-        background-color: var(--bg);
+        background-color: var(--bg-pill);
       }
     </style>
   </head>
@@ -161,8 +187,8 @@
       <p class="offline-eyebrow">HOTEL XPERIENCE · ABRAKA</p>
       <h1 class="offline-title">You are currently offline</h1>
       <p class="offline-desc">
-        Live hotel availability, room bookings, and account details require an active internet connection.
-        Reconnect to continue your stay search.
+        Live hotel availability, search, sign-in, and room bookings require an active internet connection.
+        Reconnect and try again to continue.
       </p>
       <div class="offline-status" id="connection-status">
         <span class="offline-dot" id="status-dot"></span>
@@ -187,11 +213,20 @@
         }
 
         retryBtn.addEventListener('click', function () {
-          if (navigator.onLine) {
-            handleOnline();
-          } else {
-            statusText.textContent = 'Still offline — please check your Wi-Fi or mobile data';
-          }
+          statusText.textContent = 'Checking connection...';
+          fetch('/manifest.webmanifest?ping=' + Date.now(), { cache: 'no-store' })
+            .then(function (res) {
+              if (res && res.ok) {
+                handleOnline();
+              } else {
+                statusText.textContent = 'Still offline — please check Wi-Fi or mobile data';
+                statusDot.style.backgroundColor = '#d97706';
+              }
+            })
+            .catch(function () {
+              statusText.textContent = 'Still offline — please check Wi-Fi or mobile data';
+              statusDot.style.backgroundColor = '#d97706';
+            });
         });
 
         window.addEventListener('online', handleOnline);

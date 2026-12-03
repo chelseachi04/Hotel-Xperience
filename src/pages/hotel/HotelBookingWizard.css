@@ -14,15 +14,16 @@
 .booking-wizard-header {
   background: linear-gradient(135deg, var(--color-forest) 0%, #152c23 100%);
   color: #FFFFFF;
-  padding: 105px 0 36px;
+  padding: calc(var(--hotel-header-offset) + 32px) 0 36px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .wizard-back-link {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  width: fit-content;
   gap: 6px;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(255, 255, 255, 0.78);
   font-size: 13px;
   text-decoration: none;
   margin-bottom: 16px;
