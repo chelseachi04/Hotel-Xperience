@@ -11,8 +11,8 @@ import {
   getHotelOverrides,
   getCustomHotels,
   saveCustomHotel,
-} from '../data/hotels';
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
+} from '../data/hotels.js';
+import { supabase, isSupabaseConfigured } from '../lib/supabaseClient.js';
 
 /**
  * Maps PostgreSQL hotel, room_categories, and rooms records

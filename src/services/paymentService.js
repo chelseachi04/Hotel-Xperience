@@ -3,7 +3,7 @@ import { STORAGE_KEYS } from './storageKeys';
 export const DEFAULT_PLATFORM_SETTINGS = {
   platformCommission: 10, // 10%
   tourismLevyVat: 5,      // 5%
-  supportEmail: 'support@lodgekeys.com',
+  supportEmail: 'hotelxperience@gmail.com',
   supportPhone: '+234 800 563 4353',
   autoPublishApproved: true,
   escrowHoldDays: 1,

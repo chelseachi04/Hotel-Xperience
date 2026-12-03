@@ -140,22 +140,23 @@ serve(async (req: Request) => {
         );
       }
 
-      subject = `Congratulations! ${app.name} is Approved on Lodgekeys`;
-      text = `Hello ${app.owner_name},\n\nWe are pleased to inform you that "${app.name}" has been approved for listing on Lodgekeys in Abraka.\n\nYou can now sign in to your manager portal to set up your room categories, pricing, and individual room inventory.\n\nWarm regards,\nThe Lodgekeys Team`;
+      subject = body.subject || 'Your Hotel Manager Account is Approved — HOTEL XPERIENCE';
+      text = body.body || `Congratulations! Your property manager account has been approved by the platform administrator. You can now sign in at http://localhost:5173/signin to access your Manager Dashboard and manage your room inventory, bookings, and rates.`;
       html = `
         <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
-          <h2 style="color: #15803d;">Listing Application Approved</h2>
+          <h2 style="color: #15803d;">Your Hotel Manager Account is Approved</h2>
           <p>Hello <strong>${app.owner_name}</strong>,</p>
-          <p>We are delighted to confirm that <strong>${app.name}</strong> has been approved for listing on Lodgekeys!</p>
+          <p>Congratulations! Your property manager account has been approved by the platform administrator.</p>
           <div style="background: #f0fdf4; border: 1px solid #bbf7d0; padding: 16px; border-radius: 8px; margin: 20px 0;">
-            <p style="margin: 0; color: #166534; font-weight: bold;">Property Verified & Provisioned</p>
-            <p style="margin: 6px 0 0; font-size: 14px; color: #15803d;">Your hotel manager access is now active. Please sign in to configure your room categories, pricing, and individual physical rooms.</p>
+            <p style="margin: 0; color: #166534; font-weight: bold;">Property Verified & Manager Access Active</p>
+            <p style="margin: 6px 0 0; font-size: 14px; color: #15803d;">You can now sign in to access your Manager Dashboard and manage your room inventory, bookings, and rates.</p>
           </div>
-          <p style="color: #64748b; font-size: 13px;">Warm regards,<br />Lodgekeys Abraka Concierge</p>
+          <p><a href="http://localhost:5173/signin" style="display: inline-block; background: #15803d; color: #ffffff; padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: 600;">Sign In to Manager Dashboard</a></p>
+          <p style="color: #64748b; font-size: 13px;">Warm regards,<br />HOTEL XPERIENCE Platform Lead</p>
         </div>
       `;
     } else if (action === 'application_rejected') {
-      // Only platform admins can send rejection emails, AND database status must be 'declined'
+      // Only platform admins can send rejection emails, AND database status must be 'declined' or 'rejected'
       if (!isAdmin) {
         return new Response(
           JSON.stringify({ error: 'Forbidden: Only administrators can dispatch rejection notifications.' }),
@@ -163,27 +164,28 @@ serve(async (req: Request) => {
         );
       }
 
-      if (app.status !== 'declined') {
+      if (app.status !== 'declined' && app.status !== 'rejected') {
         return new Response(
-          JSON.stringify({ error: `State mismatch: Application status is "${app.status}", not "declined". Email blocked.` }),
+          JSON.stringify({ error: `State mismatch: Application status is "${app.status}", not "rejected" or "declined". Email blocked.` }),
           { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
 
-      const feedbackNote = reason || app.feedback || 'The application does not meet current verification standards or required operating documentation.';
-      subject = `Update regarding your listing application for ${app.name}`;
-      text = `Hello ${app.owner_name},\n\nThank you for your interest in listing "${app.name}" on Lodgekeys.\n\nAfter reviewing your submission, our team is unable to approve the listing at this time.\nFeedback: ${feedbackNote}\n\nWarm regards,\nThe Lodgekeys Team`;
+      const feedbackNote = reason || app.feedback || '';
+      subject = body.subject || 'Update on your Hotel Manager Application — HOTEL XPERIENCE';
+      text = body.body || 'Thank you for your interest in partnering with HOTEL XPERIENCE. After review, your application could not be approved at this time. If you have questions, please contact platform support.';
       html = `
         <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
-          <h2 style="color: #b91c1c;">Listing Application Update</h2>
+          <h2 style="color: #b91c1c;">Update on your Hotel Manager Application</h2>
           <p>Hello <strong>${app.owner_name}</strong>,</p>
-          <p>Thank you for submitting <strong>${app.name}</strong> for consideration on Lodgekeys.</p>
+          <p>Thank you for your interest in partnering with HOTEL XPERIENCE. After review, your application could not be approved at this time. If you have questions, please contact platform support.</p>
+          ${feedbackNote ? `
           <div style="background: #fef2f2; border: 1px solid #fecaca; padding: 16px; border-radius: 8px; margin: 20px 0;">
-            <p style="margin: 0; color: #991b1b; font-weight: bold;">Assessment Outcome</p>
+            <p style="margin: 0; color: #991b1b; font-weight: bold;">Review Feedback</p>
             <p style="margin: 6px 0 0; font-size: 14px; color: #b91c1c;">${feedbackNote}</p>
           </div>
-          <p>You may submit an updated application once required documentation is in order.</p>
-          <p style="color: #64748b; font-size: 13px;">Warm regards,<br />Lodgekeys Team</p>
+          ` : ''}
+          <p style="color: #64748b; font-size: 13px;">Warm regards,<br />HOTEL XPERIENCE Administration</p>
         </div>
       `;
     } else {

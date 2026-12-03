@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Menu, X, KeyRound, ArrowRight, Home, Info, BedDouble, Image, Phone } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import NotificationBell from '../NotificationBell';
+import logoImg from '../../assets/logo.jpg';
 import './HotelNavbar.css';
 
 export default function HotelNavbar({ hotel, onOpenContact, onOpenBooking }) {
@@ -62,9 +63,9 @@ export default function HotelNavbar({ hotel, onOpenContact, onOpenBooking }) {
         <div className="hotel-navbar__inner container">
           {/* Co-Branded Left Header */}
           <div className="hotel-navbar__branding">
-            <Link to="/" className="hotel-navbar__parent-brand" title="Return to Lodgekeys Home">
-              <KeyRound size={17} strokeWidth={1.5} className="hotel-navbar__logo-icon" />
-              <span className="hotel-navbar__wordmark">lodgekeys.</span>
+            <Link to="/" className="hotel-navbar__parent-brand" title="Return to HOTEL XPERIENCE Home">
+              <img src={logoImg} alt="HOTEL XPERIENCE" className="hotel-navbar__logo-img" />
+              <span className="hotel-navbar__wordmark">HOTEL XPERIENCE</span>
             </Link>
             <span className="hotel-navbar__separator">/</span>
             <Link to={basePath} className="hotel-navbar__hotel-brand" title={hotel.name}>
@@ -219,7 +220,7 @@ export default function HotelNavbar({ hotel, onOpenContact, onOpenBooking }) {
             <nav className="hotel-navbar__drawer-nav">
               <Link to="/" className="hotel-navbar__drawer-link" onClick={closeMenu}>
                 <Home size={18} />
-                <span>Lodgekeys Home</span>
+                <span>HOTEL XPERIENCE Home</span>
               </Link>
               <Link to="/explore" className="hotel-navbar__drawer-link" onClick={closeMenu}>
                 <KeyRound size={18} />

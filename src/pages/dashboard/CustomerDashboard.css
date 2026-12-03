@@ -60,13 +60,21 @@
 .dash-sidebar__logo {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   padding: 0 24px;
   margin-bottom: 6px;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 800;
   color: #e8f0e8;
-  letter-spacing: -0.02em;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.dash-sidebar__logo-img {
+  height: 32px;
+  max-width: 44px;
+  object-fit: contain;
+  border-radius: 4px;
+  flex-shrink: 0;
 }
 .dash-sidebar__logo-icon { color: #7bba96; flex-shrink: 0; }
 
@@ -549,6 +557,46 @@
   transition: background 0.18s;
 }
 .dash-empty__cta:hover { background: #145230; }
+
+/* ── Loading and Error States ── */
+.dash-loading-state,
+.dash-error-state {
+  text-align: center;
+  padding: 52px 24px;
+}
+.dash-loading-spinner {
+  animation: spin 1s linear infinite;
+  color: #1a5f3a;
+  margin: 0 auto 16px;
+}
+.dash-error-icon {
+  color: #dc2626;
+  margin: 0 auto 16px;
+}
+.dash-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 18px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #374151;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 8px;
+  transition: all 0.15s;
+}
+.dash-retry-btn:hover {
+  background: #f9fafb;
+  border-color: #9ca3af;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
 
 /* ── Bookings List ── */
 .dash-bookings-list {

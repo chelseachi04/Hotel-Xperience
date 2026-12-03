@@ -46,7 +46,7 @@ export default function BrandBenefits() {
             Your stay should feel good from the very first click. We're bringing Abraka's hospitality together in one place.
           </p>
           <a href="#about" className="brand-benefits__link">
-            The Lodgekeys story
+            The HOTEL XPERIENCE story
             <ArrowRight size={14} />
           </a>
         </div>

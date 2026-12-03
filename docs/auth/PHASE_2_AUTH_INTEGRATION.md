@@ -102,12 +102,12 @@ In Phase 2:
 3. Sign in with the credentials. The user will be redirected to `/manager/dashboard`, dynamically managing `the-river-house-retreat`.
 
 ### C. Platform Administrator User Setup
-1. Register an account with your administrator email (e.g. `admin@lodgekeys.com`).
+1. Register an account with your administrator email (e.g. `hotelxperience@gmail.com`).
 2. Elevate the user safely using the trusted administrative elevation script:
    ```sql
    UPDATE public.profiles
    SET role = 'admin'
-   WHERE email = 'admin@lodgekeys.com';
+   WHERE email = 'hotelxperience@gmail.com';
    ```
 3. Sign in with the credentials. The user will be redirected to `/admin/dashboard`.
 
@@ -118,6 +118,6 @@ In Phase 2:
 The existing quick-demo buttons at the bottom of the modal remain fully functional:
 - **Demo as Guest** (`guest@lodgekeys.com` / `guest123`)
 - **Demo as Manager** (`manager@lodgekeys.com` / `manager123`)
-- **Demo as Admin** (`admin@lodgekeys.com` / `admin123`)
+- **Demo as Admin** (`hotelxperience@gmail.com` / `admin123`)
 
 If these users are created in your Supabase Auth project, they will authenticate directly against Supabase. If running in offline/demo mode, the system seamlessly falls back to local demo sessions with no disruption to the user experience.

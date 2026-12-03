@@ -60,6 +60,57 @@ export const userService = {
   },
 
   /**
+   * Update user profile role in public.profiles securely.
+   * Awaits Supabase mutation and returns detailed result/error for UI confirmation.
+   * Handles database check constraints with fallback between 'manager' and 'hotel_manager'.
+   */
+  async updateUserRoleAsync(userId, newRole) {
+    if (!userId) {
+      return { success: false, error: new Error('User ID is required to update profile role.') };
+    }
+
+    if (!isSupabaseConfigured) {
+      return { success: true, data: [{ id: userId, role: newRole }], role: newRole };
+    }
+
+    try {
+      let targetRole = newRole;
+      let { data, error } = await supabase
+        .from('profiles')
+        .update({ role: targetRole, updated_at: new Date().toISOString() })
+        .eq('id', userId)
+        .select();
+
+      // Graceful fallback for legacy database constraint check (e.g. 'hotel_manager' vs 'manager')
+      if (error && (targetRole === 'manager' || targetRole === 'hotel_manager')) {
+        const fallbackRole = targetRole === 'manager' ? 'hotel_manager' : 'manager';
+        console.warn(`Role update to "${targetRole}" failed with check constraint, attempting fallback to "${fallbackRole}"...`);
+        const fallback = await supabase
+          .from('profiles')
+          .update({ role: fallbackRole, updated_at: new Date().toISOString() })
+          .eq('id', userId)
+          .select();
+
+        if (!fallback.error) {
+          data = fallback.data;
+          error = null;
+          targetRole = fallbackRole;
+        }
+      }
+
+      if (error) {
+        console.error('Failed to update role in Supabase:', error);
+        return { success: false, error };
+      }
+
+      return { success: true, data, role: targetRole };
+    } catch (err) {
+      console.error('Failed to update role in Supabase:', err);
+      return { success: false, error: err };
+    }
+  },
+
+  /**
    * Synchronous fallback getter for local cache
    */
   getUsers() {

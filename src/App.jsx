@@ -23,6 +23,8 @@ import HotelOverview from './pages/hotel/HotelOverview';
 import HotelRooms from './pages/hotel/HotelRooms';
 import HotelGallery from './pages/hotel/HotelGallery';
 import HotelBookingWizard from './pages/hotel/HotelBookingWizard';
+import SignIn from './pages/SignIn';
+import ErrorBoundary from './components/ErrorBoundary';
 
 function MainLayout() {
   return (
@@ -47,9 +49,13 @@ function OpenAuthHandler() {
 
   useEffect(() => {
     if (searchParams.get('openAuth') === 'true') {
-      openAuth('signin');
+      const mode = searchParams.get('mode') || 'signin';
+      const type = searchParams.get('type') || 'customer';
+      openAuth(mode, type);
       const next = new URLSearchParams(searchParams);
       next.delete('openAuth');
+      next.delete('mode');
+      next.delete('type');
       setSearchParams(next, { replace: true });
     }
   }, [searchParams, openAuth, setSearchParams]);
@@ -82,7 +88,14 @@ export default function App() {
               <Route index element={<HotelOverview />} />
               <Route path="rooms" element={<HotelRooms />} />
               <Route path="gallery" element={<HotelGallery />} />
-              <Route path="book" element={<HotelBookingWizard />} />
+              <Route
+                path="book"
+                element={
+                  <ErrorBoundary>
+                    <HotelBookingWizard />
+                  </ErrorBoundary>
+                }
+              />
             </Route>
 
             {/* Customer Dashboard (strictly role === 'customer') */}
@@ -102,12 +115,28 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
+            <Route
+              path="/customer/dashboard"
+              element={
+                <ProtectedRoute allowedRoles={['customer']}>
+                  <CustomerDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/customer/dashboard/:tab"
+              element={
+                <ProtectedRoute allowedRoles={['customer']}>
+                  <CustomerDashboard />
+                </ProtectedRoute>
+              }
+            />
 
-            {/* Hotel Manager Portal (strictly role === 'hotel_manager') */}
+            {/* Hotel Manager Portal (strictly role === 'hotel_manager' or 'manager') */}
             <Route
               path="/manager"
               element={
-                <ProtectedRoute allowedRoles={['hotel_manager']}>
+                <ProtectedRoute allowedRoles={['hotel_manager', 'manager']}>
                   <ManagerDashboard />
                 </ProtectedRoute>
               }
@@ -115,7 +144,7 @@ export default function App() {
             <Route
               path="/manager/:tab"
               element={
-                <ProtectedRoute allowedRoles={['hotel_manager']}>
+                <ProtectedRoute allowedRoles={['hotel_manager', 'manager']}>
                   <ManagerDashboard />
                 </ProtectedRoute>
               }
@@ -123,7 +152,7 @@ export default function App() {
             <Route
               path="/manager/dashboard"
               element={
-                <ProtectedRoute allowedRoles={['hotel_manager']}>
+                <ProtectedRoute allowedRoles={['hotel_manager', 'manager']}>
                   <ManagerDashboard />
                 </ProtectedRoute>
               }
@@ -139,7 +168,7 @@ export default function App() {
               }
             />
             <Route
-              path="/admin/:tab"
+              path="/admin/dashboard"
               element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminDashboard />
@@ -147,7 +176,63 @@ export default function App() {
               }
             />
             <Route
-              path="/admin/dashboard"
+              path="/admin/dashboard/:tab"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/users"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/hotels"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/applications"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/bookings"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/payments"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/settings"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/:tab"
               element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminDashboard />
@@ -157,6 +242,12 @@ export default function App() {
 
             {/* Alias Route */}
             <Route path="/booking/:slug" element={<BookingRedirect />} />
+
+            {/* Dedicated Authentication Pages */}
+            <Route path="/signin" element={<SignIn defaultMode="signin" />} />
+            <Route path="/login" element={<Navigate to="/signin" replace />} />
+            <Route path="/register" element={<SignIn defaultMode="signup" />} />
+            <Route path="/signup" element={<Navigate to="/register" replace />} />
 
             {/* Fallback routes */}
             <Route path="/auth/*" element={<Navigate to="/" replace />} />

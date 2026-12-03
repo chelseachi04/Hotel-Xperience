@@ -91,12 +91,12 @@ If executing migrations manually via the Supabase web dashboard, run each SQL fi
 Under our security rules, no user is ever granted administrator privileges automatically upon signup.
 
 To create the initial administrator:
-1. Register an account with your desired admin email (e.g. `admin@lodgekeys.com`) via the frontend signup or Supabase Auth dashboard.
+1. Register an account with your desired admin email (e.g. `hotelxperience@gmail.com`) via the frontend signup or Supabase Auth dashboard.
 2. In the Supabase SQL Editor, run:
    ```sql
    DO $$
    DECLARE
-       v_admin_email TEXT := 'admin@lodgekeys.com';
+       v_admin_email TEXT := 'hotelxperience@gmail.com';
        v_user_id UUID;
    BEGIN
        SELECT id INTO v_user_id FROM auth.users WHERE LOWER(email) = LOWER(v_admin_email);

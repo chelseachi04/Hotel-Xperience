@@ -138,7 +138,8 @@ function allocateRoomDisplay(roomName) {
 }
 
 export default function HotelBookingWizard() {
-  const { hotel } = useOutletContext();
+  const context = useOutletContext() || {};
+  const hotel = context.hotel;
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { addBookingNotification, setActiveReceipt } = useNotifications();
@@ -152,7 +153,7 @@ export default function HotelBookingWizard() {
   const currentStepLabel = STEP_LABELS[currentStep - 1] || '';
 
   // Form State
-  const initialRoomId = searchParams.get('room') || (hotel.rooms?.[0]?.id || '');
+  const initialRoomId = searchParams.get('room') || (hotel?.rooms?.[0]?.id || '');
   const [selectedRoomId, setSelectedRoomId] = useState(initialRoomId);
 
   const [arrivalDate, setArrivalDate] = useState(searchParams.get('arrival') || '');
@@ -217,14 +218,14 @@ export default function HotelBookingWizard() {
   // Derived current room
   const currentRoom = useMemo(() => {
     return (
-      hotel.rooms?.find((r) => r.id === selectedRoomId) ||
-      hotel.rooms?.[0] || {
+      hotel?.rooms?.find((r) => r.id === selectedRoomId) ||
+      hotel?.rooms?.[0] || {
         id: 'standard',
-        name: `${hotel.name} Standard Room`,
-        priceNumeric: hotel.priceNumeric || 45000,
-        price: hotel.price || '₦45,000',
+        name: `${hotel?.name || 'Hotel'} Standard Room`,
+        priceNumeric: hotel?.priceNumeric || 45000,
+        price: hotel?.price || '₦45,000',
         features: 'King bed · En-suite bath · 2 Guests',
-        image: hotel.image,
+        image: hotel?.image || '/images/room-deluxe.jpg',
       }
     );
   }, [hotel, selectedRoomId]);
@@ -560,6 +561,55 @@ export default function HotelBookingWizard() {
     window.print();
   };
 
+  if (!hotel) {
+    return (
+      <div className="booking-wizard-page" style={{ padding: '80px 20px', textAlign: 'center' }}>
+        <div className="container" style={{ maxWidth: '580px', margin: '0 auto' }}>
+          <span className="eyebrow">HOTEL RESERVATION</span>
+          <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '32px', margin: '16px 0' }}>
+            Property Details Unavailable
+          </h2>
+          <p style={{ color: 'var(--color-warm-gray)', marginBottom: '24px', lineHeight: 1.6 }}>
+            We could not load property details for this reservation. The hotel may have been updated or the link is invalid.
+          </p>
+          <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
+            <Link to="/explore" className="btn btn-primary">
+              Explore All Verified Hotels
+            </Link>
+            <button type="button" className="btn btn-outline" onClick={() => window.location.reload()}>
+              Retry
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const hasRooms = Array.isArray(hotel.rooms) && hotel.rooms.length > 0;
+  if (!hasRooms) {
+    return (
+      <div className="booking-wizard-page" style={{ padding: '80px 20px', textAlign: 'center' }}>
+        <div className="container" style={{ maxWidth: '580px', margin: '0 auto' }}>
+          <span className="eyebrow" style={{ color: 'var(--color-gold)' }}>DIRECT DESK RESERVATIONS</span>
+          <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '32px', margin: '16px 0' }}>
+            No Rooms Currently Available at {hotel.name}
+          </h2>
+          <p style={{ color: 'var(--color-warm-gray)', marginBottom: '24px', lineHeight: 1.6 }}>
+            All room categories for this property are currently booked or undergoing scheduled maintenance. Please select different dates or browse our other verified Abraka accommodations.
+          </p>
+          <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
+            <Link to={`/hotels/${hotel.slug}`} className="btn btn-outline">
+              Return to Hotel Page
+            </Link>
+            <Link to="/explore" className="btn btn-primary">
+              Explore Available Hotels
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="booking-wizard-page">
       {/* Top Banner & Stepper Header */}
@@ -668,7 +718,7 @@ export default function HotelBookingWizard() {
             <div className="official-receipt-card" id="printable-invoice">
               <div className="receipt-voucher-header">
                 <div>
-                  <span className="receipt-logo">lodgekeys.</span>
+                  <span className="receipt-logo">HOTEL XPERIENCE</span>
                   <span className="receipt-subtitle">Abraka Accommodations &amp; Verified Hospitality</span>
                 </div>
                 <div className="receipt-ref-pill">
@@ -822,7 +872,7 @@ export default function HotelBookingWizard() {
               >
                 <div className="wizard-summary-accordion__toggle-label">
                   <span>
-                    View Stay Summary: <strong>{fmtNGN(totalDue)}</strong>
+                    View Stay Summary: <strong>{fmtNGN(grandTotal)}</strong>
                   </span>
                   <span className="wizard-summary-accordion__toggle-sub">
                     {currentRoom?.name || 'Selected Room'} ·{' '}
@@ -859,10 +909,16 @@ export default function HotelBookingWizard() {
                       </span>
                       <span>{fmtNGN(roomSubtotal)}</span>
                     </div>
-                    {serviceCharge > 0 && (
+                    {addOnsTotal > 0 && (
                       <div className="pricing-row">
                         <span>Selected Add-ons</span>
-                        <span>{fmtNGN(serviceCharge)}</span>
+                        <span>{fmtNGN(addOnsTotal)}</span>
+                      </div>
+                    )}
+                    {taxAmount > 0 && (
+                      <div className="pricing-row">
+                        <span>Delta Tourism Levy ({taxRatePct}%)</span>
+                        <span>+{fmtNGN(taxAmount)}</span>
                       </div>
                     )}
                     <div className="pricing-row">
@@ -872,7 +928,7 @@ export default function HotelBookingWizard() {
                     <div className="pricing-divider" />
                     <div className="pricing-total-row">
                       <span>Total Reservation Cost</span>
-                      <span className="pricing-total-val">{fmtNGN(totalDue)}</span>
+                      <span className="pricing-total-val">{fmtNGN(grandTotal)}</span>
                     </div>
                   </div>
                 </div>
@@ -1276,7 +1332,7 @@ export default function HotelBookingWizard() {
                   <span className="step-tag">STAGE 5 OF 5</span>
                   <h2 className="step-heading">Payment Options</h2>
                   <p className="step-desc">
-                    Choose how you would like to settle your stay. No non-refundable advance charges are forced on Lodgekeys.
+                    Choose how you would like to settle your stay. No non-refundable advance charges are forced on HOTEL XPERIENCE.
                   </p>
 
                   {bookingError && (
@@ -1372,7 +1428,7 @@ export default function HotelBookingWizard() {
                           <strong>Direct Bank Transfer Escrow</strong>
                         </div>
                         <p className="payment-desc">
-                          Transfer directly into Lodgekeys verified Nigerian escrow account (Zenith Bank / GTBank).
+                          Transfer directly into HOTEL XPERIENCE verified Nigerian escrow account (Zenith Bank / GTBank).
                         </p>
                       </div>
                     </div>

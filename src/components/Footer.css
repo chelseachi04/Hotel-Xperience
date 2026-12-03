@@ -18,19 +18,24 @@
 .footer__brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-bottom: var(--space-md);
 }
 
-.footer__brand-icon {
-  color: var(--color-gold);
+.footer__brand-img {
+  height: 38px;
+  width: auto;
+  max-width: 48px;
+  object-fit: contain;
+  border-radius: 4px;
 }
 
 .footer__wordmark {
   font-family: var(--font-serif);
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 19px;
+  font-weight: 700;
   color: var(--color-white);
+  letter-spacing: 0.6px;
 }
 
 .footer__brand-desc {

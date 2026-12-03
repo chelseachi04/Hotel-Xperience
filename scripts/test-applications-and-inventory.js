@@ -152,7 +152,7 @@ function testMigration007Content() {
 // 4. Demo Auth Sanitization Verification
 function testDemoAuthSanitization() {
   const filesToCheck = [
-    { rel: 'src/components/AuthModal.jsx', banned: ['Quick Demo Logins', 'Admin Portal', 'Hotel Manager', 'Guest Account', 'demoLogin'] },
+    { rel: 'src/components/AuthModal.jsx', banned: ['Quick Demo Logins', 'auth-modal-demo__pills', 'demoLogin', 'mockPassword'] },
     { rel: 'src/context/AuthContext.jsx', banned: ['SEED_ACCOUNTS', 'STORAGE_KEY_DEMO_SESSION', 'saveDemoSession', 'getStoredDemoSession'] },
     { rel: 'src/services/authService.js', banned: ['hashMockPassword', 'lodgekeys_session_v1'] },
     { rel: 'src/services/userService.js', banned: ['SEED_ACCOUNTS', 'hashMockPassword'] }

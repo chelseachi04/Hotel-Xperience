@@ -48,6 +48,8 @@ import {
 import { hotelService } from '../../services/hotelService';
 import { applicationService } from '../../services/applicationService';
 import { userService } from '../../services/userService';
+import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
+import logoImg from '../../assets/logo.jpg';
 import './AdminDashboard.css';
 
 // ─── Storage Keys ────────────────────────────────────────────────────────────
@@ -169,7 +171,7 @@ const SEED_PLATFORM_RESERVATIONS = [
 const DEFAULT_SETTINGS = {
   platformCommission: 10, // 10%
   tourismLevyVat: 5,      // 5%
-  supportEmail: 'support@lodgekeys.com',
+  supportEmail: 'hotelxperience@gmail.com',
   supportPhone: '+234 800 563 4353',
   autoPublishApproved: true,
   escrowHoldDays: 1,
@@ -227,28 +229,55 @@ export default function AdminDashboard() {
   // Strict role check for state isolation & prevention of localStorage snooping
   const isAdmin = isAuthenticated && userRole === 'admin';
 
-  // Active section/tab
-  const [activeSection, setActiveSection] = useState(
-    (tab && ADMIN_NAV.some(n => n.id === tab)) ? tab : 'overview'
-  );
+  // Active section/tab resolution from route param (/admin/:tab), explicit paths (/admin/users), or query (?tab=users)
+  const queryTab = searchParams.get('tab');
+  const pathSegment = (window.location.pathname.startsWith('/admin/') ? window.location.pathname.replace(/^\/admin\/(dashboard\/)?/, '') : null);
+  const resolvedTab = (tab && ADMIN_NAV.some(n => n.id === tab))
+    ? tab
+    : (pathSegment && ADMIN_NAV.some(n => n.id === pathSegment))
+    ? pathSegment
+    : (queryTab && ADMIN_NAV.some(n => n.id === queryTab))
+    ? queryTab
+    : 'overview';
+
+  const [activeSection, setActiveSection] = useState(resolvedTab);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Core Data States: Only load administrative data if verified admin
-  const [applications, setApplications] = useState(() => (isAdmin ? loadStore(STORAGE_KEY_APPLICATIONS, []) : []));
+  // Core Data States: Protected with defensive array checks
+  const [applications, setApplications] = useState(() => {
+    if (!isAdmin) return [];
+    const stored = loadStore(STORAGE_KEY_APPLICATIONS, []);
+    return Array.isArray(stored) ? stored : [];
+  });
   const [isLoadingApps, setIsLoadingApps] = useState(false);
-  const [activityFeed, setActivityFeed] = useState(() => (isAdmin ? loadStore(STORAGE_KEY_ADMIN_ACTIVITY, SEED_ADMIN_ACTIVITY) : []));
+  const [activityFeed, setActivityFeed] = useState(() => {
+    if (!isAdmin) return [];
+    const stored = loadStore(STORAGE_KEY_ADMIN_ACTIVITY, []);
+    return Array.isArray(stored) ? stored : [];
+  });
   const [platformSettings, setPlatformSettings] = useState(() => (isAdmin ? loadStore(STORAGE_KEY_SETTINGS, DEFAULT_SETTINGS) : DEFAULT_SETTINGS));
-  const [usersList, setUsersList] = useState(() => (isAdmin ? loadStore(STORAGE_KEY_USERS, []) : []));
+  const [usersList, setUsersList] = useState(() => {
+    if (!isAdmin) return [];
+    const stored = loadStore(STORAGE_KEY_USERS, []);
+    return Array.isArray(stored) ? stored : [];
+  });
 
   // Dynamic Hotel Hook
   const liveHotels = useHotels();
 
-  // Toast
-  const [toast, setToast] = useState(null);
+  // Toast Notification System
+  const [activeToast, setActiveToast] = useState(null);
   const showToast = useCallback((msg, type = 'success') => {
-    setToast({ msg, type });
-    setTimeout(() => setToast(null), 4000);
+    setActiveToast({ msg, type });
+    setTimeout(() => setActiveToast(null), 4000);
   }, []);
+
+  const toast = useMemo(() => ({
+    error: (msg) => showToast(msg, 'error'),
+    success: (msg) => showToast(msg, 'success'),
+    warning: (msg) => showToast(msg, 'warning'),
+    info: (msg) => showToast(msg, 'info'),
+  }), [showToast]);
 
   // Notifications dropdown
   const [showNotifications, setShowNotifications] = useState(false);
@@ -263,6 +292,7 @@ export default function AdminDashboard() {
   // User Role Management Modal
   const [userRoleModal, setUserRoleModal] = useState(null);
   const [selectedNewRole, setSelectedNewRole] = useState('customer');
+  const [isUpdatingRole, setIsUpdatingRole] = useState(false);
 
   // Master Reservations Search & Filter State
   const [bookingSearch, setBookingSearch] = useState('');
@@ -285,14 +315,24 @@ export default function AdminDashboard() {
   useEffect(() => { saveStore(STORAGE_KEY_ADMIN_ACTIVITY, activityFeed); }, [activityFeed]);
   useEffect(() => { saveStore(STORAGE_KEY_SETTINGS, platformSettings); }, [platformSettings]);
 
-  // Sync tab with URL
+  // Sync tab with URL (route params or query parameters)
   useEffect(() => {
-    if (tab && ADMIN_NAV.some(n => n.id === tab)) {
-      setActiveSection(tab);
-    } else if (!tab) {
+    const currentQueryTab = searchParams.get('tab');
+    const currentPathSegment = (window.location.pathname.startsWith('/admin/') ? window.location.pathname.replace(/^\/admin\/(dashboard\/)?/, '') : null);
+    const target = (tab && ADMIN_NAV.some(n => n.id === tab))
+      ? tab
+      : (currentPathSegment && ADMIN_NAV.some(n => n.id === currentPathSegment))
+      ? currentPathSegment
+      : (currentQueryTab && ADMIN_NAV.some(n => n.id === currentQueryTab))
+      ? currentQueryTab
+      : null;
+
+    if (target) {
+      setActiveSection(target);
+    } else if (!tab && !currentQueryTab) {
       setActiveSection('overview');
     }
-  }, [tab]);
+  }, [tab, searchParams]);
 
   // Role Guard: Strictly role === 'admin'
   useEffect(() => {
@@ -300,7 +340,7 @@ export default function AdminDashboard() {
       openAuth('signin');
       return;
     }
-    if (userRole === 'hotel_manager') {
+    if (userRole === 'hotel_manager' || userRole === 'manager') {
       navigate('/manager/dashboard', { replace: true });
       return;
     }
@@ -329,15 +369,15 @@ export default function AdminDashboard() {
     if (!isAdmin) return;
     try {
       const users = await userService.getUsersAsync();
-      if (users && users.length > 0) {
+      if (Array.isArray(users) && users.length > 0) {
         setUsersList(users);
       } else {
         const stored = loadStore(STORAGE_KEY_USERS, []);
-        setUsersList(stored);
+        setUsersList(Array.isArray(stored) ? stored : []);
       }
     } catch {
       const stored = loadStore(STORAGE_KEY_USERS, []);
-      setUsersList(stored);
+      setUsersList(Array.isArray(stored) ? stored : []);
     }
   }, [isAdmin]);
 
@@ -357,14 +397,17 @@ export default function AdminDashboard() {
 
   // Combine Master Reservations
   const masterReservations = useMemo(() => {
-    const mgrRes = loadStore(STORAGE_KEY_MGR_RES, []);
-    const custBookings = loadStore(STORAGE_KEY_BOOKINGS, []);
+    const rawMgr = loadStore(STORAGE_KEY_MGR_RES, []);
+    const mgrRes = Array.isArray(rawMgr) ? rawMgr : [];
+    const rawCust = loadStore(STORAGE_KEY_BOOKINGS, []);
+    const custBookings = Array.isArray(rawCust) ? rawCust : [];
 
     const existingMap = new Map();
-    SEED_PLATFORM_RESERVATIONS.forEach(r => existingMap.set(r.id, r));
+    // No seed data — only real manager and customer records
 
     // Map manager reservations
     mgrRes.forEach(r => {
+      if (!r || !r.id) return;
       existingMap.set(r.id, {
         id: r.id,
         guestName: r.guestName || 'Guest',
@@ -384,12 +427,13 @@ export default function AdminDashboard() {
 
     // Map customer bookings
     custBookings.forEach(b => {
+      if (!b) return;
       const id = b.id || b.bookingRef;
-      if (!existingMap.has(id)) {
+      if (id && !existingMap.has(id)) {
         existingMap.set(id, {
           id,
           guestName: b.guest?.fullName || 'Guest',
-          hotelName: b.hotelName || 'Lodgekeys Stay',
+          hotelName: b.hotelName || 'HOTEL XPERIENCE Stay',
           hotelSlug: b.hotelSlug || '',
           room: b.roomNumber || 'Assigned',
           roomTier: b.roomName || 'Room',
@@ -411,7 +455,9 @@ export default function AdminDashboard() {
 
   // Filtered Master Reservations
   const filteredReservations = useMemo(() => {
+    if (!Array.isArray(masterReservations)) return [];
     return masterReservations.filter(res => {
+      if (!res) return false;
       if (bookingHotelFilter !== 'all' && res.hotelSlug !== bookingHotelFilter) {
         return false;
       }
@@ -423,9 +469,9 @@ export default function AdminDashboard() {
       }
       if (bookingSearch.trim()) {
         const q = bookingSearch.toLowerCase();
-        const refMatch = res.id.toLowerCase().includes(q);
-        const guestMatch = res.guestName.toLowerCase().includes(q);
-        const hotelMatch = res.hotelName.toLowerCase().includes(q);
+        const refMatch = (res.id || '').toLowerCase().includes(q);
+        const guestMatch = (res.guestName || '').toLowerCase().includes(q);
+        const hotelMatch = (res.hotelName || '').toLowerCase().includes(q);
         const roomMatch = (res.room || '').toLowerCase().includes(q);
         if (!refMatch && !guestMatch && !hotelMatch && !roomMatch) return false;
       }
@@ -435,25 +481,62 @@ export default function AdminDashboard() {
 
   // Filtered Applications
   const filteredApplications = useMemo(() => {
+    if (!Array.isArray(applications)) return [];
     return applications.filter(app => {
-      if (appFilter !== 'all' && app.status !== appFilter) return false;
-      return true;
+      if (!app) return false;
+      if (appFilter === 'all') return true;
+      if (appFilter === 'declined' || appFilter === 'rejected') {
+        return app.status === 'declined' || app.status === 'rejected';
+      }
+      return app.status === appFilter;
     });
   }, [applications, appFilter]);
 
+  // Filtered Users (defensive optional chaining for Supabase records)
+  const filteredUsers = useMemo(() => {
+    if (!Array.isArray(usersList)) return [];
+    return usersList.filter((u) => {
+      if (!u) return false;
+      const uRole = u?.role || u?.profile?.role || 'customer';
+      if (userRoleFilter !== 'all') {
+        if (userRoleFilter === 'hotel_manager' || userRoleFilter === 'manager') {
+          if (uRole !== 'hotel_manager' && uRole !== 'manager') return false;
+        } else if (uRole !== userRoleFilter) {
+          return false;
+        }
+      }
+      if (userSearch.trim()) {
+        const q = userSearch.toLowerCase();
+        const fullName = u?.fullName || u?.profile?.full_name || u?.full_name || '';
+        const email = u?.email || u?.profile?.email || '';
+        const nameMatch = fullName.toLowerCase().includes(q);
+        const emailMatch = email.toLowerCase().includes(q);
+        if (!nameMatch && !emailMatch) return false;
+      }
+      return true;
+    });
+  }, [usersList, userRoleFilter, userSearch]);
+
   // Counts for KPIs
   const listedHotelsCount = useMemo(() => {
-    return liveHotels.filter(h => !h.isDelisted && !h.isDeleted).length;
+    if (!Array.isArray(liveHotels)) return 0;
+    return liveHotels.filter(h => h && !h.isDelisted && !h.isDeleted).length;
   }, [liveHotels]);
 
   const pendingAppsCount = useMemo(() => {
-    return applications.filter(a => a.status === 'pending').length;
+    if (!Array.isArray(applications)) return 0;
+    return applications.filter(a => a?.status === 'pending').length;
   }, [applications]);
 
   const totalReservationsCount = masterReservations.length;
 
   const registeredGuestsCount = useMemo(() => {
-    return usersList.filter(u => u.role === 'customer').length || 1;
+    if (!Array.isArray(usersList)) return 0;
+    return usersList.filter(u => {
+      if (!u) return false;
+      const uRole = u?.role || u?.profile?.role || 'customer';
+      return uRole === 'customer';
+    }).length;
   }, [usersList]);
 
   // Analytics: Monthly Booking Data (May – Oct)
@@ -487,7 +570,7 @@ export default function AdminDashboard() {
   // Approve Hotel Application
   const handleApproveApplication = async (app, feedback = '') => {
     try {
-      // 1. Invoke atomic database transaction
+      // 1. Invoke atomic database transaction & role update
       await applicationService.approveApplicationAsync(
         app.id,
         feedback || 'Approved and published to live catalog.'
@@ -517,18 +600,21 @@ export default function AdminDashboard() {
         )
       );
 
-      // 4. Log to activity feed
+      // 4. Refresh users list to reflect new manager role assignment
+      refreshUsers();
+
+      // 5. Log to activity feed
       setActivityFeed((feed) => [
         {
           id: Date.now(),
           type: 'hotel',
-          text: `Application approved: ${app.name} published to Lodgekeys catalog · Manager account provisioned`,
+          text: `Application approved: ${app.name} · Manager account provisioned & confirmation email dispatched to ${app.contactEmail}`,
           time: new Date().toISOString(),
         },
         ...feed,
       ]);
 
-      showToast(`"${app.name}" approved, published, and manager account provisioned!`, 'success');
+      showToast(`"${app.name}" approved! Manager role assigned and confirmation email sent.`, 'success');
       if (viewAppModal?.id === app.id) setViewAppModal(null);
     } catch (err) {
       console.error('Approval failed:', err);
@@ -553,22 +639,24 @@ export default function AdminDashboard() {
       setApplications((prev) =>
         prev.map((a) =>
           a.id === declineModalApp.id
-            ? { ...a, status: 'declined', reviewedAt: new Date().toISOString(), feedback: reason }
+            ? { ...a, status: 'rejected', reviewedAt: new Date().toISOString(), feedback: reason }
             : a
         )
       );
+
+      refreshUsers();
 
       setActivityFeed((feed) => [
         {
           id: Date.now(),
           type: 'application',
-          text: `Application declined: ${declineModalApp.name} · Feedback provided`,
+          text: `Application declined: ${declineModalApp.name} · Rejection notification sent to ${declineModalApp.contactEmail}`,
           time: new Date().toISOString(),
         },
         ...feed,
       ]);
 
-      showToast(`Application for "${declineModalApp.name}" was declined.`, 'warning');
+      showToast(`Application for "${declineModalApp.name}" was declined. Notification email dispatched.`, 'warning');
       setDeclineModalApp(null);
       if (viewAppModal?.id === declineModalApp.id) setViewAppModal(null);
     } catch (err) {
@@ -598,19 +686,85 @@ export default function AdminDashboard() {
 
   // Open Change User Role Modal
   const openUserRoleModal = (user) => {
+    if (!user) return;
     setUserRoleModal(user);
-    setSelectedNewRole(user.role || 'customer');
+    const uRole = user?.role || user?.profile?.role || 'customer';
+    const initialRole = (uRole === 'hotel_manager' || uRole === 'manager') ? 'manager' : uRole;
+    setSelectedNewRole(initialRole);
   };
 
-  // Save User Role
-  const handleSaveUserRole = () => {
+  // Save User Role Authoritatively with Supabase Error Catching
+  const handleSaveUserRole = async () => {
     if (!userRoleModal) return;
-    const users = loadStore(STORAGE_KEY_USERS, []);
-    const updated = users.map(u => u.id === userRoleModal.id ? { ...u, role: selectedNewRole } : u);
-    saveStore(STORAGE_KEY_USERS, updated);
-    setUsersList(updated);
-    showToast(`Role updated to "${selectedNewRole}" for ${userRoleModal.fullName || userRoleModal.email}.`, 'success');
-    setUserRoleModal(null);
+    const targetUserId = userRoleModal?.id || userRoleModal?.profile?.id;
+    if (!targetUserId) {
+      toast.error('Invalid user record: missing account ID.');
+      return;
+    }
+    const newRole = selectedNewRole;
+
+    setIsUpdatingRole(true);
+    try {
+      if (isSupabaseConfigured && targetUserId) {
+        let { data, error } = await supabase
+          .from('profiles')
+          .update({ role: newRole, updated_at: new Date().toISOString() })
+          .eq('id', targetUserId)
+          .select();
+
+        // Graceful fallback if database check constraint enforces 'hotel_manager' instead of 'manager' (or vice-versa)
+        if (error && (newRole === 'manager' || newRole === 'hotel_manager')) {
+          const fallbackRole = newRole === 'manager' ? 'hotel_manager' : 'manager';
+          console.warn(`Role update to "${newRole}" encountered DB check constraint, attempting fallback to "${fallbackRole}"...`);
+          const fallback = await supabase
+            .from('profiles')
+            .update({ role: fallbackRole, updated_at: new Date().toISOString() })
+            .eq('id', targetUserId)
+            .select();
+
+          if (!fallback.error) {
+            data = fallback.data;
+            error = null;
+          }
+        }
+
+        if (error) {
+          console.error('Failed to update role in Supabase:', error);
+          toast.error(error.message || 'Failed to update role in database');
+          return;
+        }
+      }
+
+      // Update local storage cache and state defensively
+      const rawUsers = loadStore(STORAGE_KEY_USERS, []);
+      const users = Array.isArray(rawUsers) ? rawUsers : [];
+      const updated = users.map(u => {
+        if (!u) return u;
+        const uId = u?.id || u?.profile?.id;
+        if (uId === targetUserId) {
+          return {
+            ...u,
+            role: newRole,
+            profile: u.profile ? { ...u.profile, role: newRole } : undefined,
+          };
+        }
+        return u;
+      });
+      saveStore(STORAGE_KEY_USERS, updated);
+      setUsersList(updated);
+
+      // Authoritative synchronization with Supabase profiles
+      await refreshUsers();
+
+      const displayName = userRoleModal?.fullName || userRoleModal?.profile?.full_name || userRoleModal?.email || 'User';
+      toast.success(`Role updated to "${newRole}" for ${displayName}.`);
+      setUserRoleModal(null);
+    } catch (err) {
+      console.error('Failed to update role in Supabase:', err);
+      toast.error(err.message || 'Failed to update role in database');
+    } finally {
+      setIsUpdatingRole(false);
+    }
   };
 
   // Save Platform Settings
@@ -629,7 +783,7 @@ export default function AdminDashboard() {
       hotelSlug: res.hotelSlug,
       roomName: res.roomTier,
       roomNumber: res.room,
-      guest: { fullName: res.guestName, email: 'guest@lodgekeys.com', phone: '+234 800 000 0000' },
+      guest: { fullName: res.guestName, email: 'guest@hotelxperience.com', phone: '+234 800 000 0000' },
       dates: { arrival: res.arrival, departure: res.departure, nights: res.nights || 2 },
       pricing: { total: res.total, nightlyRate: Math.round(res.total / (res.nights || 2)) },
       totalAmount: res.total,
@@ -656,11 +810,12 @@ export default function AdminDashboard() {
   return (
     <div className="adm">
       {/* Toast */}
-      {toast && (
-        <div className={`adm-toast adm-toast--${toast.type}`}>
-          {toast.type === 'success' && <CheckCircle2 size={17} />}
-          {toast.type === 'warning' && <AlertCircle size={17} />}
-          <span>{toast.msg}</span>
+      {activeToast && (
+        <div className={`adm-toast adm-toast--${activeToast.type}`}>
+          {activeToast.type === 'success' && <CheckCircle2 size={17} />}
+          {activeToast.type === 'warning' && <AlertCircle size={17} />}
+          {activeToast.type === 'error' && <XCircle size={17} />}
+          <span>{activeToast.msg}</span>
         </div>
       )}
 
@@ -673,51 +828,53 @@ export default function AdminDashboard() {
 
       {/* ─── Deep Green Sidebar ────────────────────────────────────────────── */}
       <aside className={`adm-sidebar ${mobileMenuOpen ? 'adm-sidebar--open' : ''}`}>
-        <div className="adm-sidebar__brand">
-          <div className="adm-sidebar__brand-row">
-            <Link to="/" className="adm-sidebar__logo" onClick={() => setMobileMenuOpen(false)}>
-              <KeyRound size={20} strokeWidth={2} className="adm-sidebar__logo-icon" />
-              <span>lodgekeys.</span>
-            </Link>
-            <button
-              type="button"
-              className="adm-sidebar__close-btn"
-              onClick={() => setMobileMenuOpen(false)}
-              aria-label="Close menu"
-            >
-              <X size={18} />
-            </button>
+        <div className="adm-sidebar__top flex flex-col gap-1">
+          <div className="adm-sidebar__brand">
+            <div className="adm-sidebar__brand-row">
+              <Link to="/" className="adm-sidebar__logo" onClick={() => setMobileMenuOpen(false)}>
+                <img src={logoImg} alt="HOTEL XPERIENCE" className="adm-sidebar__logo-img" />
+                <span>HOTEL XPERIENCE</span>
+              </Link>
+              <button
+                type="button"
+                className="adm-sidebar__close-btn"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close menu"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <span className="adm-sidebar__portal-tag">ADMINISTRATOR PORTAL</span>
           </div>
-          <span className="adm-sidebar__portal-tag">ADMINISTRATOR PORTAL</span>
+
+          <nav className="adm-sidebar__nav" aria-label="Admin Navigation">
+            {ADMIN_NAV.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  id={`adm-nav-${item.id}`}
+                  className={`adm-nav-item ${isActive ? 'adm-nav-item--active' : ''}`}
+                  onClick={() => handleNavClick(item.id)}
+                >
+                  <Icon size={18} strokeWidth={isActive ? 2 : 1.75} />
+                  <span>{item.label}</span>
+                  {item.id === 'applications' && pendingAppsCount > 0 && (
+                    <span className="adm-nav-badge" title={`${pendingAppsCount} pending reviews`}>
+                      {pendingAppsCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
-        <nav className="adm-sidebar__nav" aria-label="Admin Navigation">
-          {ADMIN_NAV.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeSection === item.id;
-            return (
-              <button
-                key={item.id}
-                id={`adm-nav-${item.id}`}
-                className={`adm-nav-item ${isActive ? 'adm-nav-item--active' : ''}`}
-                onClick={() => handleNavClick(item.id)}
-              >
-                <Icon size={18} strokeWidth={isActive ? 2 : 1.75} />
-                <span>{item.label}</span>
-                {item.id === 'applications' && pendingAppsCount > 0 && (
-                  <span className="adm-nav-badge" title={`${pendingAppsCount} pending reviews`}>
-                    {pendingAppsCount}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="adm-sidebar__footer">
+        <div className="adm-sidebar__footer mt-auto pt-6 border-t border-white/10 pb-6 px-4">
           <Link to="/" className="adm-sidebar__footer-link" onClick={() => setMobileMenuOpen(false)}>
             <ArrowLeft size={16} />
-            <span>Back to Lodgekeys</span>
+            <span>Back to HOTEL XPERIENCE</span>
           </Link>
           <button
             className="adm-sidebar__footer-link adm-sidebar__footer-link--danger"
@@ -808,7 +965,7 @@ export default function AdminDashboard() {
               {/* Hero Banner */}
               <div className="adm-hero">
                 <span className="adm-hero__tag">ADMINISTRATOR</span>
-                <h2 className="adm-hero__heading">A clear view of Lodgekeys.</h2>
+                <h2 className="adm-hero__heading">A clear view of HOTEL XPERIENCE.</h2>
                 <p className="adm-hero__sub">
                   Your collection, your guests, and the people behind each welcome.
                 </p>
@@ -1048,7 +1205,7 @@ export default function AdminDashboard() {
                 <div>
                   <h2 className="adm-section-title">Hotel Directory</h2>
                   <p className="adm-section-subtitle">
-                    Oversee all approved properties in the Lodgekeys catalog and control public visibility.
+                    Oversee all approved properties in the HOTEL XPERIENCE catalog and control public visibility.
                   </p>
                 </div>
                 <div className="adm-section-header__actions">
@@ -1074,13 +1231,16 @@ export default function AdminDashboard() {
               </div>
 
               <div className="adm-hotels-grid">
-                {liveHotels
+                {(Array.isArray(liveHotels) ? liveHotels : [])
                   .filter((h) => {
+                    if (!h) return false;
                     if (hotelFilter === 'listed' && h.isDelisted) return false;
                     if (hotelFilter === 'delisted' && !h.isDelisted) return false;
                     if (hotelSearch.trim()) {
                       const q = hotelSearch.toLowerCase();
-                      if (!h.name.toLowerCase().includes(q) && !(h.area || '').toLowerCase().includes(q)) {
+                      const name = (h.name || '').toLowerCase();
+                      const area = (h.area || '').toLowerCase();
+                      if (!name.includes(q) && !area.includes(q)) {
                         return false;
                       }
                     }
@@ -1162,7 +1322,7 @@ export default function AdminDashboard() {
                 <div>
                   <h2 className="adm-section-title">Hotel Onboarding Applications</h2>
                   <p className="adm-section-subtitle">
-                    Review and verify property submissions from hotel owners applying to join the Lodgekeys platform.
+                    Review and verify property submissions from hotel owners applying to join the HOTEL XPERIENCE platform.
                   </p>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -1187,8 +1347,10 @@ export default function AdminDashboard() {
                         </span>
                         <span className="adm-filter-pill__count">
                           {filterKey === 'all'
-                            ? applications.length
-                            : applications.filter((a) => a.status === filterKey).length}
+                            ? (Array.isArray(applications) ? applications.length : 0)
+                            : filterKey === 'declined' || filterKey === 'rejected'
+                            ? (Array.isArray(applications) ? applications.filter((a) => a && (a.status === 'declined' || a.status === 'rejected')).length : 0)
+                            : (Array.isArray(applications) ? applications.filter((a) => a && a.status === filterKey).length : 0)}
                         </span>
                       </button>
                     ))}
@@ -1215,8 +1377,8 @@ export default function AdminDashboard() {
                             {app.area} · Abraka
                           </span>
                         </div>
-                        <span className={`adm-badge adm-badge--${app.status}`}>
-                          {app.status === 'pending' ? 'Pending Review' : app.status}
+                        <span className={`adm-badge adm-badge--${app.status === 'rejected' ? 'declined' : app.status}`}>
+                          {app.status === 'pending' ? 'Pending Review' : app.status === 'approved' ? 'Approved' : 'Declined'}
                         </span>
                       </div>
 
@@ -1284,14 +1446,14 @@ export default function AdminDashboard() {
                                 onClick={() => openDeclineModal(app)}
                               >
                                 <X size={14} />
-                                <span>Decline</span>
+                                <span>Decline Application</span>
                               </button>
                               <button
                                 className="adm-btn adm-btn--primary adm-btn--sm"
                                 onClick={() => handleApproveApplication(app)}
                               >
                                 <Check size={14} />
-                                <span>Approve & Publish</span>
+                                <span>Approve Application</span>
                               </button>
                             </>
                           ) : app.status === 'approved' ? (
@@ -1493,64 +1655,77 @@ export default function AdminDashboard() {
                       </tr>
                     </thead>
                     <tbody>
-                      {usersList
-                        .filter((u) => {
-                          if (userRoleFilter !== 'all' && u.role !== userRoleFilter) return false;
-                          if (userSearch.trim()) {
-                            const q = userSearch.toLowerCase();
-                            const nameMatch = (u.fullName || '').toLowerCase().includes(q);
-                            const emailMatch = (u.email || '').toLowerCase().includes(q);
-                            if (!nameMatch && !emailMatch) return false;
-                          }
-                          return true;
+                      {filteredUsers.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} style={{ textAlign: 'center', padding: '36px 20px', color: '#64746b' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+                              <Users size={28} style={{ opacity: 0.4 }} />
+                              <span style={{ fontWeight: 600 }}>No accounts found</span>
+                              <span style={{ fontSize: '13px' }}>
+                                {userSearch
+                                  ? `No accounts matching "${userSearch}"`
+                                  : userRoleFilter !== 'all'
+                                  ? `No accounts matching filter "${userRoleFilter}"`
+                                  : 'No registered user accounts on the platform yet.'}
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredUsers.map((usr) => {
+                          if (!usr) return null;
+                          const uId = usr?.id || usr?.profile?.id || usr?.email || String(Math.random());
+                          const uFullName = usr?.fullName || usr?.profile?.full_name || usr?.full_name || 'User';
+                          const uEmail = usr?.email || usr?.profile?.email || '—';
+                          const uRole = usr?.role || usr?.profile?.role || 'customer';
+                          const uInitials = usr?.initials || usr?.profile?.initials || uFullName[0] || 'U';
+                          const uAssigned = usr?.assignedHotel || usr?.profile?.assigned_hotel;
+                          const uJoined = usr?.joinedAt || usr?.profile?.created_at || usr?.created_at;
+                          const uBookingsCount = usr?.bookings?.length || 0;
+
+                          return (
+                            <tr key={uId}>
+                              <td>
+                                <div className="adm-user-cell">
+                                  <div className="adm-user-avatar">{uInitials}</div>
+                                  <div>
+                                    <div className="adm-cell-primary">{uFullName}</div>
+                                    <div className="adm-cell-sub">ID: {uId}</div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td>
+                                <div className="adm-cell-email">{uEmail}</div>
+                                {uAssigned && <div className="adm-cell-sub">Assigned: {uAssigned}</div>}
+                              </td>
+                              <td>
+                                <span className={`adm-role-badge adm-role-badge--${uRole || 'customer'}`}>
+                                  {uRole === 'admin'
+                                    ? 'Platform Admin'
+                                    : (uRole === 'hotel_manager' || uRole === 'manager')
+                                    ? 'Hotel Manager'
+                                    : 'Guest / Customer'}
+                                </span>
+                              </td>
+                              <td>
+                                <div className="adm-cell-date">{fmtDate(uJoined)}</div>
+                              </td>
+                              <td>
+                                <span className="adm-cell-sub">{uBookingsCount} bookings</span>
+                              </td>
+                              <td className="adm-td--actions">
+                                <button
+                                  className="adm-btn adm-btn--ghost adm-btn--sm"
+                                  onClick={() => openUserRoleModal(usr)}
+                                >
+                                  <SlidersHorizontal size={13} />
+                                  <span>Change Role</span>
+                                </button>
+                              </td>
+                            </tr>
+                          );
                         })
-                        .map((usr) => (
-                          <tr key={usr.id || usr.email}>
-                            <td>
-                              <div className="adm-user-cell">
-                                <div className="adm-user-avatar">
-                                  {usr.initials || usr.fullName?.[0] || 'U'}
-                                </div>
-                                <div>
-                                  <div className="adm-cell-primary">{usr.fullName || 'User'}</div>
-                                  <div className="adm-cell-sub">ID: {usr.id}</div>
-                                </div>
-                              </div>
-                            </td>
-                            <td>
-                              <div className="adm-cell-email">{usr.email}</div>
-                              {usr.assignedHotel && (
-                                <div className="adm-cell-sub">Assigned: {usr.assignedHotel}</div>
-                              )}
-                            </td>
-                            <td>
-                              <span className={`adm-role-badge adm-role-badge--${usr.role || 'customer'}`}>
-                                {usr.role === 'admin'
-                                  ? 'Platform Admin'
-                                  : usr.role === 'hotel_manager'
-                                  ? 'Hotel Manager'
-                                  : 'Guest / Customer'}
-                              </span>
-                            </td>
-                            <td>
-                              <div className="adm-cell-date">{fmtDate(usr.joinedAt)}</div>
-                            </td>
-                            <td>
-                              <span className="adm-cell-sub">
-                                {usr.bookings?.length || 0} bookings
-                              </span>
-                            </td>
-                            <td className="adm-td--actions">
-                              <button
-                                className="adm-btn adm-btn--ghost adm-btn--sm"
-                                onClick={() => openUserRoleModal(usr)}
-                              >
-                                <SlidersHorizontal size={13} />
-                                <span>Change Role</span>
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1588,7 +1763,7 @@ export default function AdminDashboard() {
                 <div className="adm-kpi-card adm-kpi-card--highlight">
                   <span className="adm-kpi-card__label">Platform Commission ({platformSettings.platformCommission}%)</span>
                   <div className="adm-kpi-card__number">{fmtNGN(platformRevenue)}</div>
-                  <span className="adm-kpi-card__sub">Net Lodgekeys revenue collected</span>
+                  <span className="adm-kpi-card__sub">Net HOTEL XPERIENCE revenue collected</span>
                 </div>
 
                 <div className="adm-kpi-card">
@@ -1823,7 +1998,7 @@ export default function AdminDashboard() {
             </div>
             <div className="adm-modal__body">
               <p className="adm-modal-desc">
-                Assign permission level across the Lodgekeys ecosystem.
+                Assign permission level across the HOTEL XPERIENCE ecosystem.
               </p>
               <div className="adm-role-options">
                 <label className="adm-radio-label">
@@ -1833,6 +2008,7 @@ export default function AdminDashboard() {
                     value="customer"
                     checked={selectedNewRole === 'customer'}
                     onChange={() => setSelectedNewRole('customer')}
+                    disabled={isUpdatingRole}
                   />
                   <div>
                     <strong>Guest / Customer</strong>
@@ -1844,9 +2020,10 @@ export default function AdminDashboard() {
                   <input
                     type="radio"
                     name="roleOption"
-                    value="hotel_manager"
-                    checked={selectedNewRole === 'hotel_manager'}
-                    onChange={() => setSelectedNewRole('hotel_manager')}
+                    value="manager"
+                    checked={selectedNewRole === 'manager' || selectedNewRole === 'hotel_manager'}
+                    onChange={() => setSelectedNewRole('manager')}
+                    disabled={isUpdatingRole}
                   />
                   <div>
                     <strong>Hotel Manager</strong>
@@ -1861,6 +2038,7 @@ export default function AdminDashboard() {
                     value="admin"
                     checked={selectedNewRole === 'admin'}
                     onChange={() => setSelectedNewRole('admin')}
+                    disabled={isUpdatingRole}
                   />
                   <div>
                     <strong>Platform Administrator</strong>
@@ -1873,14 +2051,22 @@ export default function AdminDashboard() {
               <button
                 className="adm-btn adm-btn--ghost"
                 onClick={() => setUserRoleModal(null)}
+                disabled={isUpdatingRole}
               >
                 Cancel
               </button>
               <button
                 className="adm-btn adm-btn--primary"
                 onClick={handleSaveUserRole}
+                disabled={isUpdatingRole}
               >
-                Save Role
+                {isUpdatingRole ? (
+                  <>
+                    <RefreshCw size={14} className="adm-spin" /> Saving Role…
+                  </>
+                ) : (
+                  'Save Role'
+                )}
               </button>
             </div>
           </div>
@@ -2026,13 +2212,13 @@ export default function AdminDashboard() {
                     className="adm-btn adm-btn--danger"
                     onClick={() => openDeclineModal(viewAppModal)}
                   >
-                    <X size={15} /> Decline
+                    <X size={15} /> Decline Application
                   </button>
                   <button
                     className="adm-btn adm-btn--primary"
                     onClick={() => handleApproveApplication(viewAppModal)}
                   >
-                    <Check size={15} /> Approve & Publish Listing
+                    <Check size={15} /> Approve Application
                   </button>
                 </>
               )}

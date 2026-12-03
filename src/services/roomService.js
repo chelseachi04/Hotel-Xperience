@@ -1,6 +1,6 @@
-import { STORAGE_KEYS } from './storageKeys';
-import { hotelService } from './hotelService';
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
+import { STORAGE_KEYS } from './storageKeys.js';
+import { hotelService } from './hotelService.js';
+import { supabase, isSupabaseConfigured } from '../lib/supabaseClient.js';
 
 export const SEED_ROOM_CATEGORIES = [
   {
@@ -65,20 +65,25 @@ export const SEED_ROOMS = [
 ];
 
 export const roomService = {
-  // Synchronous getters (fallback to memory/localStorage)
+  // Synchronous getters (scoped to hotel to prevent inventory bleed)
   getRooms(hotelSlug) {
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.MANAGER_ROOMS);
-      return raw ? JSON.parse(raw) : SEED_ROOMS;
+      const scopeKey = hotelSlug ? `lodgekeys_rooms_${hotelSlug}` : STORAGE_KEYS.MANAGER_ROOMS;
+      const raw = localStorage.getItem(scopeKey);
+      return raw ? JSON.parse(raw) : [];
     } catch {
-      return SEED_ROOMS;
+      return [];
     }
   },
 
   saveRooms(hotelSlug, rooms) {
     try {
-      localStorage.setItem(STORAGE_KEYS.MANAGER_ROOMS, JSON.stringify(rooms));
-      hotelService.syncRooms(hotelSlug, rooms);
+      const scopeKey = hotelSlug ? `lodgekeys_rooms_${hotelSlug}` : STORAGE_KEYS.MANAGER_ROOMS;
+      localStorage.setItem(scopeKey, JSON.stringify(rooms));
+      if (hotelSlug) {
+        localStorage.setItem(STORAGE_KEYS.MANAGER_ROOMS, JSON.stringify(rooms));
+        hotelService.syncRooms(hotelSlug, rooms);
+      }
       window.dispatchEvent(new Event('storage'));
       return rooms;
     } catch (e) {
@@ -89,15 +94,18 @@ export const roomService = {
 
   getCategories(hotelSlug) {
     try {
-      const raw = localStorage.getItem('lodgekeys_room_categories_v1');
-      return raw ? JSON.parse(raw) : SEED_ROOM_CATEGORIES;
+      const scopeKey = hotelSlug ? `lodgekeys_room_categories_${hotelSlug}` : 'lodgekeys_room_categories_v1';
+      const raw = localStorage.getItem(scopeKey);
+      return raw ? JSON.parse(raw) : [];
     } catch {
-      return SEED_ROOM_CATEGORIES;
+      return [];
     }
   },
 
   saveCategories(hotelSlug, categories) {
     try {
+      const scopeKey = hotelSlug ? `lodgekeys_room_categories_${hotelSlug}` : 'lodgekeys_room_categories_v1';
+      localStorage.setItem(scopeKey, JSON.stringify(categories));
       localStorage.setItem('lodgekeys_room_categories_v1', JSON.stringify(categories));
       window.dispatchEvent(new Event('storage'));
       return categories;
@@ -197,10 +205,10 @@ export const roomService = {
         return mapped;
       }
 
-      return this.getCategories(hotelSlug);
+      return [];
     } catch (err) {
       console.warn('fetchCategories exception:', err);
-      return this.getCategories(hotelSlug);
+      return [];
     }
   },
 
@@ -420,10 +428,10 @@ export const roomService = {
         return mapped;
       }
 
-      return this.getRooms(hotelSlug);
+      return [];
     } catch (err) {
       console.warn('fetchRooms exception:', err);
-      return this.getRooms(hotelSlug);
+      return [];
     }
   },
 

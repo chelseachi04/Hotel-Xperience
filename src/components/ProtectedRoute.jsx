@@ -1,49 +1,331 @@
-import { useEffect } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { ShieldAlert, ArrowLeft, KeyRound, Lock, ExternalLink } from 'lucide-react';
+import { ShieldAlert, KeyRound, Lock, Clock, Building2, AlertTriangle, ArrowRight } from 'lucide-react';
 
 /**
  * ProtectedRoute Guard
  * 
  * Enforces strict client-side role whitelisting and authentication verification.
- * Prevents unauthorized portal access and state snooping.
+ * Prevents unauthorized portal access, state snooping, and unapproved manager entry.
  *
  * @param {Object} props
  * @param {string[]} props.allowedRoles - Array of permitted roles, e.g. ['admin'], ['hotel_manager'], ['customer']
  * @param {React.ReactNode} props.children - Protected component to render if authorized
  */
-export default function ProtectedRoute({ allowedRoles = [], children }) {
-  const { currentUser, isAuthenticated, userRole, openAuth } = useAuth();
+export default function ProtectedRoute({ allowedRoles = [], role, children }) {
+  const { currentUser, isAuthenticated, userRole, isLoadingSession, sessionError, retrySession, signOut } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
-  // 1. Unauthenticated: Immediately redirect to home with openAuth=true to trigger login modal
+  // Support both allowedRoles={['admin']} and role="admin"
+  const rolesList = Array.isArray(allowedRoles) && allowedRoles.length > 0
+    ? allowedRoles
+    : (role ? [role] : []);
+
+  // 1. Session Loading: Display branded verification spinner while restoring session
+  if (isLoadingSession) {
+    return (
+      <div
+        className="guard-loading-container"
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'linear-gradient(135deg, #0f2118 0%, #173827 100%)',
+          color: '#ffffff',
+          fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
+          padding: '24px',
+        }}
+      >
+        <div
+          style={{
+            width: '44px',
+            height: '44px',
+            border: '3px solid rgba(255, 255, 255, 0.15)',
+            borderTopColor: '#22c55e',
+            borderRadius: '50%',
+            animation: 'spin 0.8s linear infinite',
+            marginBottom: '18px',
+          }}
+        />
+        <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
+        <h3 style={{ fontSize: '17px', fontWeight: '600', margin: '0 0 6px', color: '#f0fdf4' }}>
+          Verifying Session…
+        </h3>
+        <p style={{ fontSize: '13px', color: '#a7d5b8', margin: 0 }}>
+          Securing your HOTEL XPERIENCE hospitality workspace
+        </p>
+      </div>
+    );
+  }
+
+  // 1b. Session Profile Fetch Error: Render clear error state instead of silently treating as customer
+  if (sessionError) {
+    return (
+      <div
+        className="guard-denied-container"
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'linear-gradient(135deg, #0f2118 0%, #173827 100%)',
+          padding: '24px',
+          fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
+        }}
+      >
+        <div
+          style={{
+            maxWidth: '480px',
+            width: '100%',
+            background: 'rgba(255, 255, 255, 0.05)',
+            border: '1px solid rgba(239, 68, 68, 0.3)',
+            borderRadius: '16px',
+            padding: '32px 28px',
+            textAlign: 'center',
+            color: '#ffffff',
+            boxShadow: '0 20px 40px rgba(0, 0, 0, 0.4)',
+          }}
+        >
+          <div
+            style={{
+              width: '56px',
+              height: '56px',
+              borderRadius: '50%',
+              background: 'rgba(239, 68, 68, 0.15)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              margin: '0 auto 20px',
+              color: '#ef4444',
+            }}
+          >
+            <AlertTriangle size={28} />
+          </div>
+          <h2 style={{ fontSize: '20px', fontWeight: '700', margin: '0 0 10px', color: '#fee2e2' }}>
+            Database Verification Error
+          </h2>
+          <p style={{ fontSize: '14px', color: '#cbd5e1', lineHeight: '1.5', margin: '0 0 24px' }}>
+            {sessionError}
+          </p>
+          <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
+            <button
+              onClick={retrySession}
+              style={{
+                padding: '10px 20px',
+                background: '#22c55e',
+                color: '#0f2118',
+                border: 'none',
+                borderRadius: '8px',
+                fontWeight: '600',
+                cursor: 'pointer',
+              }}
+            >
+              Retry Verification
+            </button>
+            <button
+              onClick={signOut}
+              style={{
+                padding: '10px 20px',
+                background: 'rgba(255, 255, 255, 0.1)',
+                color: '#ffffff',
+                border: '1px solid rgba(255, 255, 255, 0.2)',
+                borderRadius: '8px',
+                fontWeight: '600',
+                cursor: 'pointer',
+              }}
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 2. Unauthenticated: Immediately redirect to home with openAuth=true to trigger login modal
   if (!isAuthenticated || !currentUser) {
     return <Navigate to="/?openAuth=true" replace state={{ from: location.pathname }} />;
   }
 
-  // 2. Strict Role Verification
-  const isAllowed = allowedRoles.length === 0 || allowedRoles.includes(userRole);
+  // 2b. Manager Authorization Check & Pending Approval Guard
+  // Evaluates both profile/currentUser role and userRole from AuthContext
+  const profile = currentUser;
+  const isManager =
+    profile?.role === 'manager' ||
+    profile?.role === 'hotel_manager' ||
+    userRole === 'manager' ||
+    userRole === 'hotel_manager';
+
+  // Do NOT display the "Manager Application Under Review" modal/screen if isManager is true.
+  // Only show that screen if profile?.role === 'pending_manager' or if profile?.role === 'customer' with an active pending hotel application.
+  const isPendingManager =
+    !isManager && (
+      profile?.role === 'pending_manager' ||
+      profile?.role === 'pending_approval' ||
+      userRole === 'pending_manager' ||
+      userRole === 'pending_approval' ||
+      ((profile?.role === 'customer' || userRole === 'customer') && profile?.managerStatus === 'pending')
+    );
+
+  if (isPendingManager) {
+    return (
+      <div
+        className="guard-denied-container"
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'linear-gradient(135deg, #0f2118 0%, #173827 100%)',
+          padding: '24px',
+          fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
+          color: '#0f2118',
+        }}
+      >
+        <div
+          className="guard-denied-card"
+          style={{
+            maxWidth: '480px',
+            width: '100%',
+            background: '#ffffff',
+            borderRadius: '20px',
+            boxShadow: '0 24px 48px rgba(0, 0, 0, 0.25)',
+            border: '1px solid #fef08a',
+            padding: '36px 30px',
+            textAlign: 'center',
+            position: 'relative',
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: '5px',
+              background: '#eab308',
+            }}
+          />
+
+          <div
+            style={{
+              width: '64px',
+              height: '64px',
+              borderRadius: '50%',
+              background: '#fefce8',
+              color: '#ca8a04',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              margin: '0 auto 18px',
+              border: '2px solid #fef08a',
+            }}
+          >
+            <Clock size={32} strokeWidth={2} />
+          </div>
+
+          <span
+            style={{
+              display: 'inline-block',
+              fontSize: '11px',
+              fontWeight: '700',
+              textTransform: 'uppercase',
+              letterSpacing: '0.08em',
+              color: '#854d0e',
+              background: '#fefce8',
+              padding: '4px 12px',
+              borderRadius: '999px',
+              marginBottom: '12px',
+            }}
+          >
+            Account Status: Pending Approval
+          </span>
+
+          <h2
+            style={{
+              fontSize: '22px',
+              fontWeight: '800',
+              color: '#0f2118',
+              letterSpacing: '-0.02em',
+              margin: '0 0 10px',
+            }}
+          >
+            Manager Application Under Review
+          </h2>
+
+          <p
+            style={{
+              fontSize: '14px',
+              color: '#475569',
+              lineHeight: '1.6',
+              margin: '0 0 24px',
+            }}
+          >
+            Your manager application is still under review. You will receive an email as soon as an administrator approves your account.
+          </p>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <button
+              type="button"
+              onClick={async () => {
+                await signOut();
+                navigate('/', { replace: true });
+              }}
+              style={{
+                width: '100%',
+                padding: '13px 20px',
+                background: '#1a5f3a',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '11px',
+                fontWeight: '600',
+                fontSize: '14px',
+                cursor: 'pointer',
+                transition: 'background 0.2s',
+              }}
+            >
+              Sign Out & Return to Home
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 2c. Manager Strict Redirection: Managers attempting to access Customer Portal must be strictly redirected to Manager Dashboard
+  if (isManager && !rolesList.includes('manager') && !rolesList.includes('hotel_manager')) {
+    return <Navigate to="/manager/dashboard" replace />;
+  }
+
+  // 3. Strict Role Verification
+  const isAllowed =
+    rolesList.length === 0 ||
+    rolesList.includes(userRole) ||
+    (isManager && (rolesList.includes('manager') || rolesList.includes('hotel_manager'))) ||
+    (userRole === 'admin');
 
   if (!isAllowed) {
     // Determine the user's legitimate authorized destination
     const authorizedHome =
       userRole === 'admin'
         ? '/admin/dashboard'
-        : userRole === 'hotel_manager'
+        : isManager
         ? '/manager/dashboard'
         : '/dashboard';
 
     const roleDisplayName =
       userRole === 'admin'
         ? 'Platform Administrator'
-        : userRole === 'hotel_manager'
+        : isManager
         ? 'Hotel Manager'
         : 'Customer';
 
-    const requiredRolesDisplay = allowedRoles
-      .map(r => (r === 'admin' ? 'Administrator' : r === 'hotel_manager' ? 'Hotel Manager' : 'Customer'))
+    const requiredRolesDisplay = rolesList
+      .map(r => (r === 'admin' ? 'Administrator' : (r === 'hotel_manager' || r === 'manager') ? 'Hotel Manager' : 'Customer'))
       .join(' or ');
 
     return (
@@ -221,7 +503,7 @@ export default function ProtectedRoute({ allowedRoles = [], children }) {
                 e.currentTarget.style.color = '#64748b';
               }}
             >
-              Back to Lodgekeys Home
+              Back to HOTEL XPERIENCE Home
             </button>
           </div>
         </div>

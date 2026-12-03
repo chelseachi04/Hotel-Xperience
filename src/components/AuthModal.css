@@ -81,20 +81,24 @@
 .auth-modal-brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-bottom: 12px;
 }
 
-.auth-modal-brand__icon {
-  color: var(--color-forest);
+.auth-modal-brand__img {
+  height: 40px;
+  width: auto;
+  max-width: 52px;
+  object-fit: contain;
+  border-radius: 4px;
 }
 
 .auth-modal-brand__name {
   font-family: var(--font-serif);
-  font-size: 24px;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 700;
   color: var(--color-charcoal);
-  letter-spacing: -0.3px;
+  letter-spacing: 0.8px;
 }
 
 .auth-modal-title {
@@ -202,6 +206,14 @@
   border-radius: var(--radius-md);
   font-size: 12.5px;
   margin-bottom: 16px;
+}
+
+.auth-modal-error--warning {
+  background-color: #fefce8;
+  border: 1px solid #fef08a;
+  color: #854d0e;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 /* Form Fields */
@@ -498,4 +510,131 @@
   .auth-modal-card {
     padding: 28px 20px 24px;
   }
+}
+
+/* ── Account Type Selector (Customer vs Hotel Manager) ── */
+.auth-modal-account-types {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.auth-modal-account-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--color-light-border);
+  background: var(--color-bg);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-align: left;
+}
+
+.auth-modal-account-btn:hover {
+  border-color: #cbd5e1;
+  background: #ffffff;
+}
+
+.auth-modal-account-btn--active {
+  border-color: var(--color-forest);
+  background: rgba(26, 95, 58, 0.05);
+  box-shadow: 0 0 0 1px var(--color-forest);
+}
+
+.auth-modal-account-btn__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--color-charcoal);
+}
+
+.auth-modal-account-btn--active .auth-modal-account-btn__header {
+  color: var(--color-forest);
+}
+
+.auth-modal-account-btn__desc {
+  font-size: 11px;
+  color: var(--color-warm-gray);
+  line-height: 1.35;
+}
+
+/* ── Verification & Pending Approval Card ── */
+.auth-modal-notice-card {
+  text-align: center;
+  padding: 10px 0 16px;
+}
+
+.auth-modal-notice-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  margin: 0 auto 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.auth-modal-notice-icon--mail {
+  background: #eff6ff;
+  color: #2563eb;
+  border: 2px solid #bfdbfe;
+}
+
+.auth-modal-notice-icon--clock {
+  background: #fff7ed;
+  color: #ea580c;
+  border: 2px solid #fed7aa;
+}
+
+.auth-modal-notice-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--color-charcoal);
+  margin: 0 0 8px;
+}
+
+.auth-modal-notice-text {
+  font-size: 13.5px;
+  color: var(--color-warm-gray);
+  line-height: 1.55;
+  margin: 0 0 18px;
+}
+
+.auth-modal-notice-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  font-size: 12.5px;
+  color: #334155;
+  text-align: left;
+  margin-bottom: 20px;
+  line-height: 1.5;
+}
+
+.auth-modal-switch-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 12px;
+  background: #ffffff;
+  border: 1px solid #b91c1c;
+  color: #b91c1c;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.auth-modal-switch-action-btn:hover {
+  background: #b91c1c;
+  color: #ffffff;
 }

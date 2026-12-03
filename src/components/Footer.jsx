@@ -1,11 +1,12 @@
-import { KeyRound, MapPin } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import logoImg from '../assets/logo.jpg';
 import './Footer.css';
 
 const discoverLinks = [
   { label: 'Explore Hotels', to: '/explore' },
-  { label: 'About Lodgekeys', to: '/about' },
+  { label: 'About HOTEL XPERIENCE', to: '/about' },
   { label: 'List Your Hotel', to: '/#list' },
 ];
 
@@ -29,8 +30,8 @@ export default function Footer() {
         {/* Column 1: Brand */}
         <div className="footer__col footer__col--brand">
           <Link to="/" className="footer__brand">
-            <KeyRound size={18} strokeWidth={1.5} className="footer__brand-icon" />
-            <span className="footer__wordmark">lodgekeys.</span>
+            <img src={logoImg} alt="HOTEL XPERIENCE" className="footer__brand-img" />
+            <span className="footer__wordmark">HOTEL XPERIENCE</span>
           </Link>
           <p className="footer__brand-desc">
             A better stay starts with a little local knowledge.
@@ -93,7 +94,7 @@ export default function Footer() {
       <div className="footer__bottom container">
         <div className="footer__bottom-inner">
           <span className="footer__copyright">
-            © 2026 Lodgekeys. Thoughtfully local.
+            © 2026 HOTEL XPERIENCE. Thoughtfully local.
           </span>
           <span className="footer__meta">
             All rights reserved · Premium hotel bookings & management.

@@ -95,13 +95,10 @@ check('AuthModal UI & Handlers Integration', () => {
   if (!content.includes('await register(')) {
     throw new Error('AuthModal does not await register.');
   }
-  if (!content.includes('demoLogin = async')) {
-    throw new Error('demoLogin is not async.');
+  if (!content.includes('hotel_manager') || !content.includes('customer')) {
+    throw new Error('AuthModal must support customer and hotel_manager account types.');
   }
-  if (!content.includes('auth-modal-demo__pills')) {
-    throw new Error('Quick demo access pills UI is missing.');
-  }
-  return 'AuthModal cleanly awaits authentication methods and preserves all UI/styling.';
+  return 'AuthModal cleanly awaits authentication methods and supports two public account types.';
 });
 
 // 5. Verify SignIn Page Integration

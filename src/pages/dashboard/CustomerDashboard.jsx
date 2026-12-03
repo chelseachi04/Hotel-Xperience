@@ -1,15 +1,17 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   LayoutDashboard, CalendarCheck, Heart, Bell, HelpCircle,
   LogOut, ArrowUpRight, KeyRound, ChevronRight, Printer,
   Calendar, MapPin, Users, ArrowRight, Home as HomeIcon,
   User, Mail, Phone, Lock, Trash2, AlertTriangle, CheckCircle2,
-  X, ShieldCheck, Star, Menu
+  X, ShieldCheck, Star, Menu, Building2, Loader2, RotateCcw
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { sampleHotels, useHotels } from '../../data/hotels';
+import { bookingService, getHotelLocalDate } from '../../services/bookingService';
+import logoImg from '../../assets/logo.jpg';
 import './CustomerDashboard.css';
 
 // Featured inspiration hotels (first 2 from catalog)
@@ -29,6 +31,7 @@ export default function CustomerDashboard() {
   const {
     currentUser,
     isAuthenticated,
+    userRole,
     signOut,
     openAuth,
     updateProfile,
@@ -38,11 +41,19 @@ export default function CustomerDashboard() {
     toggleFavorite,
     removeFavorite,
     isFavorite,
+    switchRole,
   } = useAuth();
 
   const { bookings, notifications, unreadCount, markAllAsRead } = useNotifications();
   const navigate = useNavigate();
   const { tab } = useParams();
+
+  // If authenticated as platform administrator, immediately route to Admin Dashboard
+  useEffect(() => {
+    if (userRole === 'admin') {
+      navigate('/admin/dashboard', { replace: true });
+    }
+  }, [userRole, navigate]);
 
   // Active section state synced with optional route param
   const [activeSection, setActiveSection] = useState(tab || 'overview');
@@ -92,6 +103,19 @@ export default function CustomerDashboard() {
     }
   }, [isAuthenticated, openAuth]);
 
+  // Route protection / redirection – route administrators and hotel managers to their dedicated portals
+  useEffect(() => {
+    if (currentUser?.role === 'admin' || userRole === 'admin') {
+      navigate('/admin/dashboard', { replace: true });
+      return;
+    }
+
+    if (currentUser?.role === 'hotel_manager' || currentUser?.role === 'manager' || userRole === 'hotel_manager' || userRole === 'manager') {
+      navigate('/manager/dashboard', { replace: true });
+      return;
+    }
+  }, [currentUser, userRole, navigate]);
+
   const allHotels = useHotels();
 
   // Filter master catalog against saved hotel IDs
@@ -102,6 +126,52 @@ export default function CustomerDashboard() {
     );
   }, [savedHotelIds, allHotels]);
 
+  // Real Supabase Customer Bookings State
+  const [userBookings, setUserBookings] = useState([]);
+  const [isLoadingBookings, setIsLoadingBookings] = useState(true);
+  const [bookingsError, setBookingsError] = useState(null);
+
+  const loadCustomerBookings = useCallback(async () => {
+    if (!currentUser?.id) {
+      setUserBookings([]);
+      setIsLoadingBookings(false);
+      return;
+    }
+
+    setIsLoadingBookings(true);
+    setBookingsError(null);
+
+    const { data, error } = await bookingService.fetchCustomerBookings(currentUser.id);
+
+    if (error) {
+      setBookingsError(error);
+      setUserBookings([]);
+    } else {
+      setUserBookings(data || []);
+      setBookingsError(null);
+    }
+    setIsLoadingBookings(false);
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    if (isAuthenticated && currentUser?.id) {
+      loadCustomerBookings();
+    } else {
+      setIsLoadingBookings(false);
+    }
+  }, [isAuthenticated, currentUser?.id, loadCustomerBookings]);
+
+  // Today's local date for upcoming stays calculation
+  const todayStr = useMemo(() => getHotelLocalDate(), []);
+
+  const upcomingCount = useMemo(() => {
+    return userBookings.filter(b => {
+      const isNotDone = b.status !== 'cancelled' && b.status !== 'checked_out';
+      const dep = b.dates?.departure || b.departure || '';
+      return isNotDone && (!dep || dep >= todayStr);
+    }).length;
+  }, [userBookings, todayStr]);
+
   if (!isAuthenticated || !currentUser) {
     return (
       <div className="dash-gate">
@@ -110,7 +180,7 @@ export default function CustomerDashboard() {
           <h2>Sign in to access your portal</h2>
           <p>Your Customer Portal is protected. Please sign in to continue.</p>
           <button className="dash-gate__btn" onClick={() => openAuth('signin')}>
-            Sign In to Lodgekeys
+            Sign In to HOTEL XPERIENCE
           </button>
         </div>
       </div>
@@ -132,18 +202,12 @@ export default function CustomerDashboard() {
     navigate('/');
   };
 
-  // Merge bookings from context + current user object (deduped by id)
-  const userBookings = [
-    ...(currentUser.bookings || []),
-    ...bookings.filter(b => !currentUser.bookings?.find(ub => ub.id === b.id || (ub.bookingRef && ub.bookingRef === b.id)))
-  ];
-
   // Top metric cards
   const metrics = [
     {
       id: 'bookings',
       label: 'Total Bookings',
-      value: userBookings.length,
+      value: isLoadingBookings ? '...' : userBookings.length,
       icon: CalendarCheck,
       color: '#1a5f3a',
       bg: 'rgba(26,95,58,0.08)',
@@ -152,7 +216,7 @@ export default function CustomerDashboard() {
     {
       id: 'upcoming',
       label: 'Upcoming Stays',
-      value: userBookings.filter(b => b.status !== 'completed').length,
+      value: isLoadingBookings ? '...' : upcomingCount,
       icon: Calendar,
       color: '#b45309',
       bg: 'rgba(180,83,9,0.08)',
@@ -271,8 +335,8 @@ export default function CustomerDashboard() {
         {/* Logo & Mobile Close */}
         <div className="dash-sidebar__top-row">
           <div className="dash-sidebar__logo">
-            <KeyRound size={18} strokeWidth={1.5} className="dash-sidebar__logo-icon" />
-            <span>lodgekeys.</span>
+            <img src={logoImg} alt="HOTEL XPERIENCE" className="dash-sidebar__logo-img" />
+            <span>HOTEL XPERIENCE</span>
           </div>
           <button
             type="button"
@@ -305,9 +369,38 @@ export default function CustomerDashboard() {
 
         {/* Bottom Actions */}
         <div className="dash-sidebar__bottom">
+          {userRole === 'admin' && (
+            <Link
+              to="/admin/dashboard"
+              className="dash-sidebar__nav-item"
+              style={{
+                background: 'rgba(34, 197, 94, 0.15)',
+                color: '#86efac',
+                border: '1px solid rgba(34, 197, 94, 0.3)',
+                marginBottom: '8px',
+                borderRadius: '8px',
+                padding: '10px 14px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                width: '100%',
+                fontSize: '13px',
+                fontWeight: '600',
+                textAlign: 'left',
+                textDecoration: 'none',
+              }}
+              title="Go to Platform Administrator Dashboard"
+            >
+              <ShieldCheck size={16} />
+              <span>Admin Dashboard</span>
+            </Link>
+          )}
+
+
+
           <Link to="/" className="dash-sidebar__back-link" onClick={() => setMobileMenuOpen(false)}>
             <HomeIcon size={14} />
-            <span>Back to Lodgekeys</span>
+            <span>Back to HOTEL XPERIENCE</span>
           </Link>
           <button className="dash-sidebar__signout" onClick={handleSignOut} title="Sign out of your account">
             <LogOut size={14} />
@@ -367,9 +460,29 @@ export default function CustomerDashboard() {
                     Welcome back, {currentUser.fullName.split(' ')[0]}. Here are your reservations and account details.
                   </p>
                 </div>
-                <Link to="/explore" className="dash-hero__cta">
-                  Find a stay <ArrowUpRight size={14} />
-                </Link>
+                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  {userRole === 'admin' && (
+                    <Link
+                      to="/admin/dashboard"
+                      className="dash-hero__cta"
+                      style={{
+                        background: '#0f5132',
+                        borderColor: '#15803d',
+                        color: '#ffffff',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        textDecoration: 'none',
+                      }}
+                    >
+                      <ShieldCheck size={16} /> Admin Dashboard
+                    </Link>
+                  )}
+
+                  <Link to="/explore" className="dash-hero__cta">
+                    Find a stay <ArrowUpRight size={14} />
+                  </Link>
+                </div>
               </div>
 
               {/* Clickable Interactive Metrics Grid */}
@@ -413,7 +526,21 @@ export default function CustomerDashboard() {
                   </button>
                 </div>
 
-                {userBookings.length === 0 ? (
+                {isLoadingBookings ? (
+                  <div className="dash-loading-state">
+                    <Loader2 size={32} className="dash-loading-spinner" />
+                    <p>Loading your reservations...</p>
+                  </div>
+                ) : bookingsError ? (
+                  <div className="dash-error-state">
+                    <AlertTriangle size={32} className="dash-error-icon" />
+                    <h3 className="dash-empty__headline">Unable to load reservations</h3>
+                    <p className="dash-empty__body">{bookingsError}</p>
+                    <button type="button" className="dash-retry-btn" onClick={loadCustomerBookings}>
+                      <RotateCcw size={14} /> Retry
+                    </button>
+                  </div>
+                ) : userBookings.length === 0 ? (
                   <div className="dash-empty">
                     <div className="dash-empty__icon">
                       <Calendar size={32} strokeWidth={1.3} />
@@ -423,7 +550,7 @@ export default function CustomerDashboard() {
                       You have no bookings yet. Explore our curated collection and reserve your stay.
                     </p>
                     <Link to="/explore" className="dash-empty__cta">
-                      Find a stay <ArrowUpRight size={13} />
+                      Explore Hotels <ArrowUpRight size={13} />
                     </Link>
                   </div>
                 ) : (
@@ -495,12 +622,26 @@ export default function CustomerDashboard() {
                 <h1>My Bookings</h1>
                 <p>All your reservation records and receipts in one place.</p>
               </div>
-              {userBookings.length === 0 ? (
+              {isLoadingBookings ? (
+                <div className="dash-loading-state">
+                  <Loader2 size={32} className="dash-loading-spinner" />
+                  <p>Loading your reservations...</p>
+                </div>
+              ) : bookingsError ? (
+                <div className="dash-error-state">
+                  <AlertTriangle size={32} className="dash-error-icon" />
+                  <h3 className="dash-empty__headline">Unable to load bookings</h3>
+                  <p className="dash-empty__body">{bookingsError}</p>
+                  <button type="button" className="dash-retry-btn" onClick={loadCustomerBookings}>
+                    <RotateCcw size={14} /> Retry
+                  </button>
+                </div>
+              ) : userBookings.length === 0 ? (
                 <div className="dash-empty">
                   <div className="dash-empty__icon"><Calendar size={32} strokeWidth={1.3} /></div>
                   <h3 className="dash-empty__headline">Your next chapter is waiting.</h3>
                   <p className="dash-empty__body">You have no bookings yet. Explore our curated hotels and reserve your room.</p>
-                  <Link to="/explore" className="dash-empty__cta">Find a stay <ArrowUpRight size={13} /></Link>
+                  <Link to="/explore" className="dash-empty__cta">Explore Hotels <ArrowUpRight size={13} /></Link>
                 </div>
               ) : (
                 <div className="dash-bookings-list">
@@ -818,7 +959,7 @@ export default function CustomerDashboard() {
                     <div className="dash-danger-info">
                       <h4 className="dash-danger-heading">Delete Account</h4>
                       <p className="dash-danger-text">
-                        Permanently delete your Lodgekeys account, booking records, and saved hotels. This action cannot be undone.
+                        Permanently delete your HOTEL XPERIENCE account, booking records, and saved hotels. This action cannot be undone.
                       </p>
                     </div>
                     <button
@@ -847,7 +988,7 @@ export default function CustomerDashboard() {
                   { q: 'How do I modify my booking?', a: 'Contact the hotel front desk directly via the contact number printed on your reservation receipt.' },
                   { q: 'Can I cancel a reservation?', a: 'Cancellation policies vary by property. Check your receipt breakdown for specific grace periods and terms.' },
                   { q: 'Is my payment data secure?', a: 'Yes — all transactions are encrypted with 256-bit SSL. We never store raw debit/credit card details.' },
-                  { q: 'How do I list my property on Lodgekeys?', a: 'Property managers can apply via the Hotel Owner CTA on the Lodgekeys homepage or our Contact page.' },
+                  { q: 'How do I list my property on HOTEL XPERIENCE?', a: 'Property managers can apply via the Hotel Owner CTA on the HOTEL XPERIENCE homepage or our Contact page.' },
                 ].map((item, i) => (
                   <div key={i} className="dash-help-item">
                     <h4>{item.q}</h4>
@@ -886,7 +1027,7 @@ export default function CustomerDashboard() {
             </div>
 
             <h3 id="delete-modal-title" className="dash-modal__title">
-              Delete your Lodgekeys account?
+              Delete your HOTEL XPERIENCE account?
             </h3>
             <p className="dash-modal__desc">
               This action is permanent and cannot be undone. All your reservation histories, receipts, and saved hotels will be permanently deleted from our records.

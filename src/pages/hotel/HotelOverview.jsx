@@ -241,7 +241,7 @@ export default function HotelOverview() {
         {/* Illustrative Notice Banner */}
         <div className="hotel-notice-banner">
           <p>
-            <strong>Illustrative photography</strong> · All photography, room types, rates, facility presentations, and hotel descriptions are illustrative samples for Lodgekeys preview. Actual details will be supplied by hotel desks upon onboarding.
+            <strong>Illustrative photography</strong> · All photography, room types, rates, facility presentations, and hotel descriptions are illustrative samples for HOTEL XPERIENCE preview. Actual details will be supplied by hotel desks upon onboarding.
           </p>
         </div>
 
@@ -257,7 +257,7 @@ export default function HotelOverview() {
               <div className="hotel-about-text">
                 <p>{hotel.aboutOverview || hotel.description}</p>
                 <p>
-                  Hospitality to show what your Lodgekeys experience could look like. Discover a pace that lets you truly disconnect while staying grounded in genuine Delta State hospitality.
+                  Hospitality to show what your HOTEL XPERIENCE could look like. Discover a pace that lets you truly disconnect while staying grounded in genuine Delta State hospitality.
                 </p>
               </div>
             </section>

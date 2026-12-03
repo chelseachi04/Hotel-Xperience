@@ -1,0 +1,69 @@
+{
+  "id": "/",
+  "name": "HOTEL XPERIENCE",
+  "short_name": "Xperience",
+  "description": "Discover thoughtfully curated hotel stays in Abraka, Delta State, Nigeria. Browse properties, book rooms, and manage reservations.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui", "browser"],
+  "theme_color": "#244638",
+  "background_color": "#F8F7F1",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["travel", "hospitality", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Explore Hotels",
+      "short_name": "Explore",
+      "description": "Browse curated hotel stays in Abraka",
+      "url": "/explore",
+      "icons": [
+        {
+          "src": "/icons/icon-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "My Stays",
+      "short_name": "My Stays",
+      "description": "View your hotel reservations and bookings",
+      "url": "/dashboard/bookings",
+      "icons": [
+        {
+          "src": "/icons/icon-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

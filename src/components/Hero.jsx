@@ -73,7 +73,7 @@ export default function Hero() {
               <ArrowRight size={14} />
             </Link>
             <Link to="/about" className="btn btn-ghost hero__btn">
-              Discover Lodgekeys
+              Discover HOTEL XPERIENCE
               <ArrowRight size={14} />
             </Link>
           </div>

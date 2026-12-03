@@ -91,8 +91,8 @@ export default function Contact() {
                 </div>
                 <div className="contact-channel__content">
                   <span className="contact-channel__label">Email Us</span>
-                  <a href="mailto:concierge@lodgekeys.com" className="contact-channel__val">
-                    concierge@lodgekeys.com
+                  <a href="mailto:hotelxperience@gmail.com" className="contact-channel__val">
+                    hotelxperience@gmail.com
                   </a>
                   <span className="contact-channel__sub">Inquiries typically answered within 2 hours</span>
                 </div>
@@ -170,7 +170,7 @@ export default function Contact() {
                 </div>
                 <h3>Message Sent Successfully!</h3>
                 <p>
-                  Thank you for reaching out to Lodgekeys. A copy has been delivered to our Abraka concierge desk. We will respond to <strong>{formData.email || 'your email'}</strong> shortly.
+                  Thank you for reaching out to HOTEL XPERIENCE. A copy has been delivered to our Abraka concierge desk. We will respond to <strong>{formData.email || 'your email'}</strong> shortly.
                 </p>
                 <button 
                   className="btn btn-primary"

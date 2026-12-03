@@ -14,7 +14,7 @@ const coreValues = [
   {
     icon: <ShieldCheck size={24} strokeWidth={1.5} />,
     title: 'Transparent & Verified',
-    description: 'No misleading wide-angle photography or surprise hidden surcharges. What you see on Lodgekeys is verified in person by our local curation team.',
+    description: 'No misleading wide-angle photography or surprise hidden surcharges. What you see on HOTEL XPERIENCE is verified in person by our local curation team.',
   },
   {
     icon: <Sparkles size={24} strokeWidth={1.5} />,
@@ -73,12 +73,12 @@ export default function AboutUs() {
       <section className="about-hero">
         <div className="container">
           <div className="about-hero__inner">
-            <span className="eyebrow">ABOUT LODGEKEYS</span>
+            <span className="eyebrow">ABOUT HOTEL XPERIENCE</span>
             <h1 className="about-hero__title">
               Crafting a better way to experience <em>Abraka.</em>
             </h1>
             <p className="about-hero__subtitle">
-              We started Lodgekeys because finding a truly peaceful, dependable stay in Delta State should be simple, transparent, and inspiring.
+              We started HOTEL XPERIENCE because finding a truly peaceful, dependable stay in Delta State should be simple, transparent, and inspiring.
             </p>
           </div>
         </div>
@@ -103,7 +103,7 @@ export default function AboutUs() {
               Abraka has long held a unique charm: lush tropical palms, crystalline river waters that flow like liquid emerald, and a vibrant collegiate and leisure spirit. Yet travelers frequently faced uncertainty when choosing where to sleep — outdated directories, opaque rates, and unvetted rooms.
             </p>
             <p className="about-story__p">
-              Lodgekeys was created to change that. We bring together Abraka's most distinctive hotels, private guest villas, and executive suites into a single, beautifully presented collection.
+              HOTEL XPERIENCE was created to change that. We bring together Abraka's most distinctive hotels, private guest villas, and executive suites into a single, beautifully presented collection.
             </p>
             <div className="about-story__features">
               <div className="about-story__feature">
@@ -178,7 +178,7 @@ export default function AboutUs() {
       {/* Team / Curators Section */}
       <section className="about-team container">
         <div className="about-team__header">
-          <span className="eyebrow">THE PEOPLE BEHIND LODGEKEYS</span>
+          <span className="eyebrow">THE PEOPLE BEHIND HOTEL XPERIENCE</span>
           <h2 className="section-heading">Curated by locals who care.</h2>
           <p className="about-team__subtitle">
             Our team blends local Abraka roots with international hospitality standards to create an unforgettable stay experience.

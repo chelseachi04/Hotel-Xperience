@@ -1,98 +1,48 @@
 import { useState, useEffect } from 'react';
-import { 
-  X, CheckCircle2, Building2, MapPin, Mail, Phone, DollarSign, 
-  BedDouble, ShieldCheck, ArrowRight, Upload, AlertCircle, FileText,
-  CheckSquare, Info, Lock, Loader2, Sparkles, UserCheck
-} from 'lucide-react';
+import { X, CheckCircle2, Loader2, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { applicationService } from '../services/applicationService';
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
 import './HotelApplicationModal.css';
 
-const ABRAKA_DISTRICTS = [
-  'Town Centre',
-  'Riverfront / Ethiope Waterway',
-  'Campus Area / DELSU Gate 1 & 2',
-  'Express Road / Sapele Way',
-  'Urhoka Quarter',
-  'Oria Road',
-  'Ekrejeta',
+const ABRAKA_ZONES = [
+  'Along River Ethiope',
+  'DELSU Site 1',
+  'DELSU Site 2',
+  'DELSU Site 3',
+  'Abraka Turf / Country Club',
+  'Abraka Town Center',
+  'Old Abraka Road',
 ];
 
-const PROPERTY_CATEGORIES = [
-  'Hotel',
-  'Resort & Sanctuary',
-  'Guest House & Lodge',
-  'Boutique Stay',
-  'Serviced Apartment',
-  'Eco-Lodge',
+const ACCOMMODATION_TYPES = [
+  'Standard Hotel / Lodge',
+  'Luxury Resort',
+  'Boutique Lodge',
+  'Student Executive Apartment',
+  'Guest House',
 ];
 
-const APPLICANT_ROLES = [
-  { value: 'owner', label: 'Property Owner' },
-  { value: 'manager', label: 'Authorized General Manager' },
-  { value: 'representative', label: 'Corporate Representative / Director' },
-];
-
-const STANDARD_FACILITIES = [
-  'Restaurant & Bar',
-  'Swimming Pool',
-  'Event Centre & Hall',
-  'Fitness Gym',
-  'Secure On-site Parking',
-  'High-speed Wi-Fi',
-  '24/7 Solar / Generator Power',
-  'Airport / Transport Shuttle',
-  'Conference Facilities',
-  'Spa & Wellness Services',
+const AMENITY_OPTIONS = [
+  { id: 'generator', label: '24/7 Generator', defaultChecked: true },
+  { id: 'pool', label: 'Swimming Pool', defaultChecked: false },
+  { id: 'guard', label: 'Uniformed Guard', defaultChecked: true },
+  { id: 'wifi', label: 'Free Wi-Fi', defaultChecked: false },
+  { id: 'restaurant', label: 'Restaurant / Bar', defaultChecked: true },
+  { id: 'river_access', label: 'Ethiope River Access', defaultChecked: false },
 ];
 
 export default function HotelApplicationModal({ isOpen, onClose }) {
-  const { currentUser, isAuthenticated, openAuth } = useAuth();
+  const { currentUser } = useAuth();
 
   const [formData, setFormData] = useState({
-    // Section A: Hotel & Business Info
     name: '',
-    category: 'Hotel',
-    yearEstablished: '',
-    businessRegStatus: 'registered_cac', // 'registered_cac', 'in_progress', 'sole_proprietor', 'not_applicable'
-    businessRegNumber: '',
-    description: '',
-    totalRooms: 12,
-    startingRate: 45000,
-    website: '',
-
-    // Section B: Contact & Ownership
+    area: '',
+    category: 'Standard Hotel / Lodge',
+    totalRooms: '',
+    startingRate: '',
     ownerName: '',
-    applicantRole: 'owner',
-    contactEmail: '',
     contactPhone: '',
-    alternativePhone: '',
-    preferredContactMethod: 'email',
-    isAuthorized: true,
-
-    // Section C: Location
-    area: 'Town Centre',
-    address: '',
-    nearbyLandmark: '',
-    googleMapsUrl: '',
-    locationNotes: '',
-
-    // Section D: Accommodation Overview
-    roomTypesOverview: '',
-
-    // Section E: Facilities & Additional Services
-    facilities: ['High-speed Wi-Fi', '24/7 Solar / Generator Power', 'Secure On-site Parking'],
-    additionalServicesNotes: '',
-
-    // Section F: Verification Documents (URLs or file names)
-    businessRegDoc: '',
-    operatingPermitDoc: '',
-    fireSafetyDoc: '',
-    proofOfOwnershipDoc: '',
-
-    // Section G: Declaration
-    declarationAgreed: false,
+    amenities: ['24/7 Generator', 'Uniformed Guard', 'Restaurant / Bar'],
   });
 
   const [errors, setErrors] = useState({});
@@ -100,13 +50,12 @@ export default function HotelApplicationModal({ isOpen, onClose }) {
   const [submissionError, setSubmissionError] = useState('');
   const [submittedApp, setSubmittedApp] = useState(null);
 
-  // Sync authenticated user details into contact fields
+  // Sync authenticated user info if available
   useEffect(() => {
     if (currentUser) {
       setFormData((prev) => ({
         ...prev,
         ownerName: prev.ownerName || currentUser.fullName || '',
-        contactEmail: currentUser.email || prev.contactEmail,
         contactPhone: prev.contactPhone || currentUser.phone || '',
       }));
     }
@@ -114,13 +63,12 @@ export default function HotelApplicationModal({ isOpen, onClose }) {
 
   if (!isOpen) return null;
 
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
+  const handleInputChange = (e) => {
+    const { name, value } = e.target;
     setFormData((prev) => ({
       ...prev,
-      [name]: type === 'checkbox' ? checked : value,
+      [name]: value,
     }));
-    // Clear error for this field
     if (errors[name]) {
       setErrors((prev) => {
         const next = { ...prev };
@@ -130,68 +78,30 @@ export default function HotelApplicationModal({ isOpen, onClose }) {
     }
   };
 
-  const handleFacilityToggle = (facility) => {
+  const handleAmenityToggle = (label) => {
     setFormData((prev) => {
-      const exists = prev.facilities.includes(facility);
+      const exists = prev.amenities.includes(label);
       return {
         ...prev,
-        facilities: exists
-          ? prev.facilities.filter((f) => f !== facility)
-          : [...prev.facilities, facility],
+        amenities: exists
+          ? prev.amenities.filter((item) => item !== label)
+          : [...prev.amenities, label],
       };
     });
   };
 
-  const handleFileUpload = async (field, file) => {
-    if (!file) return;
-    if (file.size > 15 * 1024 * 1024) {
-      setErrors((prev) => ({ ...prev, [field]: 'File size must be under 15MB.' }));
-      return;
-    }
-
-    try {
-      if (isSupabaseConfigured && currentUser?.id) {
-        const fileExt = file.name.split('.').pop();
-        const filePath = `${currentUser.id}/${field}-${Date.now()}.${fileExt}`;
-        const { error: uploadError } = await supabase.storage
-          .from('hotel-documents')
-          .upload(filePath, file, { upsert: true });
-
-        if (uploadError) {
-          console.warn('Storage upload notice:', uploadError.message);
-          setFormData((prev) => ({ ...prev, [field]: file.name }));
-        } else {
-          setFormData((prev) => ({ ...prev, [field]: filePath }));
-        }
-      } else {
-        setFormData((prev) => ({ ...prev, [field]: file.name }));
-      }
-    } catch (err) {
-      console.warn('File upload exception:', err);
-      setFormData((prev) => ({ ...prev, [field]: file.name }));
-    }
-  };
-
   const validate = () => {
     const errs = {};
-    if (!formData.name.trim()) errs.name = 'Official hotel name is required.';
-    if (!formData.ownerName.trim()) errs.ownerName = "Applicant's full name is required.";
-    if (!formData.contactEmail.trim() || !/\S+@\S+\.\S+/.test(formData.contactEmail)) {
-      errs.contactEmail = 'A valid contact email is required.';
+    if (!formData.name.trim()) errs.name = 'Official hotel / lodge name is required';
+    if (!formData.area || formData.area === 'Select Property Location') {
+      errs.area = 'Please select property location';
     }
-    if (!formData.contactPhone.trim() || formData.contactPhone.length < 8) {
-      errs.contactPhone = 'Valid contact phone number is required.';
-    }
-    if (!formData.address.trim()) errs.address = 'Street address is required.';
-    if (!formData.description.trim() || formData.description.trim().length < 20) {
-      errs.description = 'Please provide a property description of at least 20 characters.';
-    }
-    if (!formData.isAuthorized) {
-      errs.isAuthorized = 'You must confirm authorization to represent this property.';
-    }
-    if (!formData.declarationAgreed) {
-      errs.declarationAgreed = 'You must accept the legal declaration before submitting.';
-    }
+    if (!formData.category) errs.category = 'Please select accommodation type';
+    if (!String(formData.totalRooms).trim()) errs.totalRooms = 'Total rooms available is required';
+    if (!String(formData.startingRate).trim()) errs.startingRate = 'Base room rate is required';
+    if (!formData.ownerName.trim()) errs.ownerName = 'Manager / contact person is required';
+    if (!formData.contactPhone.trim()) errs.contactPhone = 'Manager WhatsApp phone is required';
+
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -200,19 +110,26 @@ export default function HotelApplicationModal({ isOpen, onClose }) {
     e.preventDefault();
     setSubmissionError('');
 
-    if (!validate()) {
-      const firstErrorField = document.querySelector('.app-modal__input--error');
-      if (firstErrorField) firstErrorField.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
+    if (!validate()) return;
 
     setIsSubmitting(true);
     try {
-      const result = await applicationService.submitApplicationAsync(formData, currentUser);
+      const payload = {
+        name: formData.name.trim(),
+        area: formData.area.trim(),
+        category: formData.category.trim(),
+        totalRooms: formData.totalRooms,
+        startingRate: formData.startingRate,
+        ownerName: formData.ownerName.trim(),
+        contactPhone: formData.contactPhone.trim(),
+        facilities: formData.amenities,
+      };
+
+      const result = await applicationService.submitApplicationAsync(payload, currentUser);
       setSubmittedApp(result);
     } catch (err) {
       console.error('Submission failed:', err);
-      setSubmissionError(err.message || 'Submission could not be completed. Please check your connection and try again.');
+      setSubmissionError(err.message || 'Submission could not be completed. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -224,568 +141,268 @@ export default function HotelApplicationModal({ isOpen, onClose }) {
     setErrors({});
     setFormData({
       name: '',
-      category: 'Hotel',
-      yearEstablished: '',
-      businessRegStatus: 'registered_cac',
-      businessRegNumber: '',
-      description: '',
-      totalRooms: 12,
-      startingRate: 45000,
-      website: '',
+      area: '',
+      category: 'Standard Hotel / Lodge',
+      totalRooms: '',
+      startingRate: '',
       ownerName: currentUser?.fullName || '',
-      applicantRole: 'owner',
-      contactEmail: currentUser?.email || '',
       contactPhone: currentUser?.phone || '',
-      alternativePhone: '',
-      preferredContactMethod: 'email',
-      isAuthorized: true,
-      area: 'Town Centre',
-      address: '',
-      nearbyLandmark: '',
-      googleMapsUrl: '',
-      locationNotes: '',
-      roomTypesOverview: '',
-      facilities: ['High-speed Wi-Fi', '24/7 Solar / Generator Power', 'Secure On-site Parking'],
-      additionalServicesNotes: '',
-      businessRegDoc: '',
-      operatingPermitDoc: '',
-      fireSafetyDoc: '',
-      proofOfOwnershipDoc: '',
-      declarationAgreed: false,
+      amenities: ['24/7 Generator', 'Uniformed Guard', 'Restaurant / Bar'],
     });
     onClose();
   };
 
   return (
-    <div className="app-modal-overlay" role="dialog" aria-modal="true">
-      <div className="app-modal app-modal--expanded">
-        <div className="app-modal__head">
-          <div className="app-modal__brand">
-            <span className="app-modal__tag">PARTNER WITH LODGEKEYS</span>
-            <h2 className="app-modal__title">List Your Hotel in Abraka</h2>
-            <p className="app-modal__subtitle">
-              Expand your property's reach across Delta State with verified guest bookings and authoritative inventory management.
-            </p>
+    <div className="init-modal-overlay" role="dialog" aria-modal="true" onClick={handleResetAndClose}>
+      <div className="init-modal-card" onClick={(e) => e.stopPropagation()}>
+        {/* Modal Header */}
+        <div className="init-modal-header">
+          <div className="init-modal-header__left">
+            <span className="init-modal-step">STEP 1 OF 2</span>
+            <h2 className="init-modal-title">Manager Initial Registration</h2>
           </div>
-          <button className="app-modal__close" onClick={handleResetAndClose} aria-label="Close dialog">
-            <X size={20} />
-          </button>
+
+          <div className="init-modal-header__right">
+            <span className="init-modal-badge">
+              <span className="init-modal-badge__dot"></span>
+              Takes 90 seconds
+            </span>
+            <button
+              type="button"
+              className="init-modal-close-btn"
+              onClick={handleResetAndClose}
+              aria-label="Close dialog"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
+        {/* Modal Content */}
         {submittedApp ? (
-          <div className="app-modal__success">
-            <div className="app-modal__success-icon">
-              <CheckCircle2 size={56} />
+          <div className="init-modal-success">
+            <div className="init-modal-success__icon">
+              <CheckCircle2 size={52} strokeWidth={1.75} />
             </div>
-            <h3>Application Received!</h3>
-            <p className="app-modal__success-ref">
-              Application Reference: <strong>{submittedApp.referenceNumber}</strong>
+            <h3 className="init-modal-success__title">Application Submitted Successfully!</h3>
+            <p className="init-modal-success__subtitle">
+              Your property has been received into the HOTEL XPERIENCE review queue.
             </p>
-            <div className="app-modal__success-card">
-              <h4>{submittedApp.name}</h4>
-              <p className="app-modal__success-meta">
-                <span>Submitted by: <strong>{submittedApp.ownerName}</strong></span>
-                <span>Category: <strong>{submittedApp.category}</strong></span>
-                <span>Area: <strong>{submittedApp.area}</strong></span>
-              </p>
+
+            <div className="init-modal-success__card">
+              <div className="init-modal-success__ref">
+                <span className="init-modal-success__label">REFERENCE NUMBER</span>
+                <strong>{submittedApp.referenceNumber || submittedApp.id}</strong>
+              </div>
+              <div className="init-modal-success__grid">
+                <div>
+                  <span className="init-modal-success__label">PROPERTY</span>
+                  <p>{submittedApp.name}</p>
+                </div>
+                <div>
+                  <span className="init-modal-success__label">ZONE</span>
+                  <p>{submittedApp.area}</p>
+                </div>
+                <div>
+                  <span className="init-modal-success__label">MANAGER</span>
+                  <p>{submittedApp.ownerName}</p>
+                </div>
+                <div>
+                  <span className="init-modal-success__label">PHONE</span>
+                  <p>{submittedApp.contactPhone}</p>
+                </div>
+              </div>
             </div>
-            <p className="app-modal__success-text">
-              Your property onboarding request is now <strong>Pending Administrative Review</strong>.
-              Our team verifies licensing, safety standards, and facilities before activating your live catalog microsite.
-            </p>
-            <div className="app-modal__estimate-banner">
-              <Clock size={16} />
-              <span><strong>Estimated Review Period:</strong> 24–48 hours (estimated standard processing time).</span>
-            </div>
-            <p className="app-modal__success-footer-note">
-              An acknowledgment receipt has been logged. You may monitor this application and configure your detailed room inventory once approved.
-            </p>
-            <button className="btn btn-gold app-modal__done-btn" onClick={handleResetAndClose}>
-              Done & Return
+
+            <button
+              type="button"
+              className="init-modal-submit-btn"
+              onClick={handleResetAndClose}
+            >
+              DONE & RETURN
             </button>
           </div>
         ) : (
-          <form className="app-modal__form" onSubmit={handleSubmit} noValidate>
-            {/* Unauthenticated Alert Prompt */}
-            {!isAuthenticated && (
-              <div className="app-modal__auth-prompt">
-                <Info size={18} className="app-modal__auth-prompt-icon" />
-                <div className="app-modal__auth-prompt-body">
-                  <strong>Recommended: Sign in before submitting</strong>
-                  <p>
-                    Linking your application to an authenticated account ensures you receive immediate manager dashboard access once approved.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline app-modal__auth-btn"
-                  onClick={() => openAuth('signin')}
-                >
-                  Sign In
-                </button>
-              </div>
-            )}
-
+          <form className="init-modal-form" onSubmit={handleSubmit} noValidate>
             {submissionError && (
-              <div className="app-modal__banner-error">
-                <AlertCircle size={18} />
-                <span>{submissionError}</span>
+              <div className="init-modal-error-banner">
+                {submissionError}
               </div>
             )}
 
-            {/* ── Section A: Hotel and Business Information ── */}
-            <div className="app-modal__section">
-              <div className="app-modal__section-header">
-                <Building2 size={18} className="app-modal__section-icon" />
-                <h3>A. Hotel & Business Information</h3>
-              </div>
-              <div className="app-modal__grid">
-                <div className="app-modal__field app-modal__field--full">
-                  <label>Official Hotel / Property Name *</label>
-                  <input
-                    type="text"
-                    name="name"
-                    required
-                    placeholder="e.g. Royal Palms Hotel & Suites"
-                    value={formData.name}
-                    onChange={handleChange}
-                    className={errors.name ? 'app-modal__input--error' : ''}
-                  />
-                  {errors.name && <span className="app-modal__error-text">{errors.name}</span>}
-                </div>
+            {/* Field 1: Official Hotel / Lodge Name */}
+            <div className="init-form-group">
+              <label className="init-form-label">
+                Official Hotel / Lodge Name <span className="init-req">*</span>
+              </label>
+              <input
+                type="text"
+                name="name"
+                className={`init-form-input ${errors.name ? 'init-form-input--error' : ''}`}
+                placeholder="e.g. Riverbank Palace Suites"
+                value={formData.name}
+                onChange={handleInputChange}
+                required
+              />
+              {errors.name && <span className="init-form-error">{errors.name}</span>}
+            </div>
 
-                <div className="app-modal__field">
-                  <label>Property Category *</label>
-                  <select name="category" value={formData.category} onChange={handleChange}>
-                    {PROPERTY_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>{cat}</option>
+            {/* Row 1: Abraka Zone & Accommodation Type */}
+            <div className="init-form-row">
+              <div className="init-form-group">
+                <label className="init-form-label">
+                  Abraka Zone / Location <span className="init-req">*</span>
+                </label>
+                <div className="init-select-wrap">
+                  <select
+                    name="area"
+                    className={`init-form-select ${errors.area ? 'init-form-select--error' : ''}`}
+                    value={formData.area}
+                    onChange={handleInputChange}
+                    required
+                  >
+                    <option value="" disabled>Select Property Location</option>
+                    {ABRAKA_ZONES.map((zone) => (
+                      <option key={zone} value={zone}>{zone}</option>
                     ))}
                   </select>
                 </div>
-
-                <div className="app-modal__field">
-                  <label>Year Established (Optional)</label>
-                  <input
-                    type="text"
-                    name="yearEstablished"
-                    placeholder="e.g. 2018"
-                    value={formData.yearEstablished}
-                    onChange={handleChange}
-                  />
-                </div>
-
-                <div className="app-modal__field">
-                  <label>Business Registration Status</label>
-                  <select name="businessRegStatus" value={formData.businessRegStatus} onChange={handleChange}>
-                    <option value="registered_cac">CAC Registered (Limited Liability / Enterprise)</option>
-                    <option value="in_progress">CAC Registration In Progress</option>
-                    <option value="sole_proprietor">Sole Proprietorship / Local Business</option>
-                    <option value="not_applicable">Not Applicable / Hospitality Permit Only</option>
-                  </select>
-                </div>
-
-                <div className="app-modal__field">
-                  <label>CAC / Registration Number (If applicable)</label>
-                  <input
-                    type="text"
-                    name="businessRegNumber"
-                    placeholder="e.g. RC-149201 or BN-84910"
-                    value={formData.businessRegNumber}
-                    onChange={handleChange}
-                  />
-                </div>
-
-                <div className="app-modal__field">
-                  <label>Total Accommodation Units *</label>
-                  <input
-                    type="number"
-                    name="totalRooms"
-                    min="1"
-                    max="300"
-                    value={formData.totalRooms}
-                    onChange={handleChange}
-                  />
-                </div>
-
-                <div className="app-modal__field">
-                  <label>Starting Nightly Rate (₦ NGN) *</label>
-                  <input
-                    type="number"
-                    name="startingRate"
-                    min="5000"
-                    step="1000"
-                    value={formData.startingRate}
-                    onChange={handleChange}
-                  />
-                </div>
-
-                <div className="app-modal__field app-modal__field--full">
-                  <label>Website or Official Social Media Page (Optional)</label>
-                  <input
-                    type="url"
-                    name="website"
-                    placeholder="https://instagram.com/yourhotel or https://yourhotel.com"
-                    value={formData.website}
-                    onChange={handleChange}
-                  />
-                </div>
-
-                <div className="app-modal__field app-modal__field--full">
-                  <label>Property Description & Highlights *</label>
-                  <textarea
-                    name="description"
-                    rows={3}
-                    placeholder="Describe your hospitality property, architectural highlights, serenity, 24/7 power, security, and unique guest experience..."
-                    value={formData.description}
-                    onChange={handleChange}
-                    className={errors.description ? 'app-modal__input--error' : ''}
-                  />
-                  {errors.description && <span className="app-modal__error-text">{errors.description}</span>}
-                </div>
+                {errors.area && <span className="init-form-error">{errors.area}</span>}
               </div>
-            </div>
 
-            {/* ── Section B: Contact & Ownership Information ── */}
-            <div className="app-modal__section">
-              <div className="app-modal__section-header">
-                <UserCheck size={18} className="app-modal__section-icon" />
-                <h3>B. Contact & Ownership Information</h3>
-              </div>
-              <div className="app-modal__grid">
-                <div className="app-modal__field">
-                  <label>Applicant Full Name *</label>
-                  <input
-                    type="text"
-                    name="ownerName"
+              <div className="init-form-group">
+                <label className="init-form-label">
+                  Accommodation Type <span className="init-req">*</span>
+                </label>
+                <div className="init-select-wrap">
+                  <select
+                    name="category"
+                    className={`init-form-select ${errors.category ? 'init-form-select--error' : ''}`}
+                    value={formData.category}
+                    onChange={handleInputChange}
                     required
-                    placeholder="e.g. Chief Donald Eke"
-                    value={formData.ownerName}
-                    onChange={handleChange}
-                    className={errors.ownerName ? 'app-modal__input--error' : ''}
-                  />
-                  {errors.ownerName && <span className="app-modal__error-text">{errors.ownerName}</span>}
-                </div>
-
-                <div className="app-modal__field">
-                  <label>Applicant Role / Title *</label>
-                  <select name="applicantRole" value={formData.applicantRole} onChange={handleChange}>
-                    {APPLICANT_ROLES.map((role) => (
-                      <option key={role.value} value={role.value}>{role.label}</option>
+                  >
+                    {ACCOMMODATION_TYPES.map((type) => (
+                      <option key={type} value={type}>{type}</option>
                     ))}
                   </select>
                 </div>
-
-                <div className="app-modal__field">
-                  <label>Contact Email Address *</label>
-                  <input
-                    type="email"
-                    name="contactEmail"
-                    required
-                    placeholder="manager@yourhotel.com"
-                    value={formData.contactEmail}
-                    onChange={handleChange}
-                    className={errors.contactEmail ? 'app-modal__input--error' : ''}
-                  />
-                  {errors.contactEmail && <span className="app-modal__error-text">{errors.contactEmail}</span>}
-                </div>
-
-                <div className="app-modal__field">
-                  <label>Contact Phone Number *</label>
-                  <input
-                    type="tel"
-                    name="contactPhone"
-                    required
-                    placeholder="+234 803 000 0000"
-                    value={formData.contactPhone}
-                    onChange={handleChange}
-                    className={errors.contactPhone ? 'app-modal__input--error' : ''}
-                  />
-                  {errors.contactPhone && <span className="app-modal__error-text">{errors.contactPhone}</span>}
-                </div>
-
-                <div className="app-modal__field">
-                  <label>Alternative Phone Number (Optional)</label>
-                  <input
-                    type="tel"
-                    name="alternativePhone"
-                    placeholder="+234 805 000 0000"
-                    value={formData.alternativePhone}
-                    onChange={handleChange}
-                  />
-                </div>
-
-                <div className="app-modal__field">
-                  <label>Preferred Contact Method</label>
-                  <select name="preferredContactMethod" value={formData.preferredContactMethod} onChange={handleChange}>
-                    <option value="email">Email Notification</option>
-                    <option value="phone">Phone Call</option>
-                    <option value="whatsapp">WhatsApp Business</option>
-                  </select>
-                </div>
-
-                <div className="app-modal__field app-modal__field--full">
-                  <label className="app-modal__checkbox-container">
-                    <input
-                      type="checkbox"
-                      name="isAuthorized"
-                      checked={formData.isAuthorized}
-                      onChange={handleChange}
-                    />
-                    <span>
-                      I confirm that I am the owner or legally authorized representative authorized to submit and manage this property on Lodgekeys. *
-                    </span>
-                  </label>
-                  {errors.isAuthorized && <span className="app-modal__error-text">{errors.isAuthorized}</span>}
-                </div>
+                {errors.category && <span className="init-form-error">{errors.category}</span>}
               </div>
             </div>
 
-            {/* ── Section C: Property Location ── */}
-            <div className="app-modal__section">
-              <div className="app-modal__section-header">
-                <MapPin size={18} className="app-modal__section-icon" />
-                <h3>C. Property Location</h3>
+            {/* Row 2: Total Rooms Available & Base Room Rate */}
+            <div className="init-form-row">
+              <div className="init-form-group">
+                <label className="init-form-label">
+                  Total Rooms Available <span className="init-req">*</span>
+                </label>
+                <input
+                  type="text"
+                  name="totalRooms"
+                  className={`init-form-input ${errors.totalRooms ? 'init-form-input--error' : ''}`}
+                  placeholder="e.g. 16"
+                  value={formData.totalRooms}
+                  onChange={handleInputChange}
+                  required
+                />
+                {errors.totalRooms && <span className="init-form-error">{errors.totalRooms}</span>}
               </div>
-              <div className="app-modal__grid">
-                <div className="app-modal__field">
-                  <label>Abraka District / Neighbourhood *</label>
-                  <select name="area" value={formData.area} onChange={handleChange}>
-                    {ABRAKA_DISTRICTS.map((dist) => (
-                      <option key={dist} value={dist}>{dist}</option>
-                    ))}
-                  </select>
-                </div>
 
-                <div className="app-modal__field">
-                  <label>Nearby Landmark</label>
-                  <input
-                    type="text"
-                    name="nearbyLandmark"
-                    placeholder="e.g. Beside River Ethiope Jetty / Near DELSU Gate 2"
-                    value={formData.nearbyLandmark}
-                    onChange={handleChange}
-                  />
-                </div>
-
-                <div className="app-modal__field app-modal__field--full">
-                  <label>Full Street Address *</label>
-                  <input
-                    type="text"
-                    name="address"
-                    required
-                    placeholder="e.g. 14 River Road, Beside Ethiope Waterway, Abraka"
-                    value={formData.address}
-                    onChange={handleChange}
-                    className={errors.address ? 'app-modal__input--error' : ''}
-                  />
-                  {errors.address && <span className="app-modal__error-text">{errors.address}</span>}
-                </div>
-
-                <div className="app-modal__field app-modal__field--full">
-                  <label>Google Maps URL or Coordinates (Optional)</label>
-                  <input
-                    type="url"
-                    name="googleMapsUrl"
-                    placeholder="https://maps.google.com/?q=..."
-                    value={formData.googleMapsUrl}
-                    onChange={handleChange}
-                  />
-                </div>
-
-                <div className="app-modal__field app-modal__field--full">
-                  <label>Directions or Location Notes (Optional)</label>
-                  <input
-                    type="text"
-                    name="locationNotes"
-                    placeholder="e.g. Turn right after Abraka Police Station, second gate on the left"
-                    value={formData.locationNotes}
-                    onChange={handleChange}
-                  />
-                </div>
+              <div className="init-form-group">
+                <label className="init-form-label">
+                  Base Room Rate (₦ / Night) <span className="init-req">*</span>
+                </label>
+                <input
+                  type="text"
+                  name="startingRate"
+                  className={`init-form-input ${errors.startingRate ? 'init-form-input--error' : ''}`}
+                  placeholder="e.g. ₦35,000"
+                  value={formData.startingRate}
+                  onChange={handleInputChange}
+                  required
+                />
+                {errors.startingRate && <span className="init-form-error">{errors.startingRate}</span>}
               </div>
             </div>
 
-            {/* ── Section D: Accommodation Overview ── */}
-            <div className="app-modal__section">
-              <div className="app-modal__section-header">
-                <BedDouble size={18} className="app-modal__section-icon" />
-                <h3>D. Accommodation Overview</h3>
+            {/* Row 3: Manager / Contact Person & Manager WhatsApp Phone */}
+            <div className="init-form-row">
+              <div className="init-form-group">
+                <label className="init-form-label">
+                  Manager / Contact Person <span className="init-req">*</span>
+                </label>
+                <input
+                  type="text"
+                  name="ownerName"
+                  className={`init-form-input ${errors.ownerName ? 'init-form-input--error' : ''}`}
+                  placeholder="e.g. Mr. Jerry Osagie"
+                  value={formData.ownerName}
+                  onChange={handleInputChange}
+                  required
+                />
+                {errors.ownerName && <span className="init-form-error">{errors.ownerName}</span>}
               </div>
-              <p className="app-modal__section-hint">
-                Provide a summary of your room categories. You will configure detailed individual room numbers, pricing tiers, and photos in your manager dashboard after listing approval.
-              </p>
-              <div className="app-modal__grid">
-                <div className="app-modal__field app-modal__field--full">
-                  <label>Room Categories Summary (Optional)</label>
-                  <textarea
-                    name="roomTypesOverview"
-                    rows={2}
-                    placeholder="e.g. Deluxe Garden Room (₦45,000), Executive Riverview Suite (₦72,000), 2-Bedroom VIP Chalet (₦110,000)..."
-                    value={formData.roomTypesOverview}
-                    onChange={handleChange}
-                  />
-                </div>
+
+              <div className="init-form-group">
+                <label className="init-form-label">
+                  Manager WhatsApp Phone <span className="init-req">*</span>
+                </label>
+                <input
+                  type="tel"
+                  name="contactPhone"
+                  className={`init-form-input ${errors.contactPhone ? 'init-form-input--error' : ''}`}
+                  placeholder="0803 000 0000"
+                  value={formData.contactPhone}
+                  onChange={handleInputChange}
+                  required
+                />
+                {errors.contactPhone && <span className="init-form-error">{errors.contactPhone}</span>}
               </div>
             </div>
 
-            {/* ── Section E: Facilities & Additional Services ── */}
-            <div className="app-modal__section">
-              <div className="app-modal__section-header">
-                <Sparkles size={18} className="app-modal__section-icon" />
-                <h3>E. Facilities & Services Available</h3>
-              </div>
-              <div className="app-modal__facilities-grid">
-                {STANDARD_FACILITIES.map((fac) => {
-                  const isChecked = formData.facilities.includes(fac);
+            {/* Amenities Section */}
+            <div className="init-amenities-section">
+              <label className="init-amenities-heading">
+                AMENITIES ONSITE (TAP ALL THAT APPLY)
+              </label>
+
+              <div className="init-amenities-grid">
+                {AMENITY_OPTIONS.map((item) => {
+                  const isChecked = formData.amenities.includes(item.label);
                   return (
-                    <button
-                      type="button"
-                      key={fac}
-                      className={`app-modal__facility-btn ${isChecked ? 'app-modal__facility-btn--active' : ''}`}
-                      onClick={() => handleFacilityToggle(fac)}
+                    <label
+                      key={item.id}
+                      className={`init-amenity-card ${isChecked ? 'init-amenity-card--checked' : ''}`}
                     >
-                      <span className="app-modal__facility-check">{isChecked ? '✓' : '+'}</span>
-                      <span>{fac}</span>
-                    </button>
+                      <input
+                        type="checkbox"
+                        className="init-amenity-checkbox"
+                        checked={isChecked}
+                        onChange={() => handleAmenityToggle(item.label)}
+                      />
+                      <span className="init-amenity-label">{item.label}</span>
+                    </label>
                   );
                 })}
               </div>
-
-              <div className="app-modal__field app-modal__field--full" style={{ marginTop: '16px' }}>
-                <label>Additional Services / Special Amenities</label>
-                <input
-                  type="text"
-                  name="additionalServicesNotes"
-                  placeholder="e.g. Private boat hire on Ethiope River, complimentary buffet breakfast, live acoustic weekends"
-                  value={formData.additionalServicesNotes}
-                  onChange={handleChange}
-                />
-              </div>
             </div>
 
-            {/* ── Section F: Verification Documents ── */}
-            <div className="app-modal__section">
-              <div className="app-modal__section-header">
-                <FileText size={18} className="app-modal__section-icon" />
-                <h3>F. Verification Documents</h3>
-              </div>
-              <p className="app-modal__section-hint">
-                Attach available documentation to expedite verification. If any document is unavailable or not applicable, you may leave it blank.
-              </p>
-              <div className="app-modal__docs-grid">
-                <div className="app-modal__doc-card">
-                  <div className="app-modal__doc-meta">
-                    <strong>1. Business Registration / CAC</strong>
-                    <span>Certificate of Incorporation or Business Name</span>
-                  </div>
-                  <label className="app-modal__file-label">
-                    <Upload size={14} />
-                    <span>{formData.businessRegDoc ? 'Document Attached' : 'Upload File'}</span>
-                    <input
-                      type="file"
-                      accept=".pdf,.png,.jpg,.jpeg"
-                      onChange={(e) => handleFileUpload('businessRegDoc', e.target.files[0])}
-                    />
-                  </label>
-                </div>
-
-                <div className="app-modal__doc-card">
-                  <div className="app-modal__doc-meta">
-                    <strong>2. Operating / Tourism Permit</strong>
-                    <span>Delta State Hospitality Board or Ministry Permit</span>
-                  </div>
-                  <label className="app-modal__file-label">
-                    <Upload size={14} />
-                    <span>{formData.operatingPermitDoc ? 'Document Attached' : 'Upload File'}</span>
-                    <input
-                      type="file"
-                      accept=".pdf,.png,.jpg,.jpeg"
-                      onChange={(e) => handleFileUpload('operatingPermitDoc', e.target.files[0])}
-                    />
-                  </label>
-                </div>
-
-                <div className="app-modal__doc-card">
-                  <div className="app-modal__doc-meta">
-                    <strong>3. Fire Safety Inspection Clearance</strong>
-                    <span>Fire Service inspection or compliance report</span>
-                  </div>
-                  <label className="app-modal__file-label">
-                    <Upload size={14} />
-                    <span>{formData.fireSafetyDoc ? 'Document Attached' : 'Upload File'}</span>
-                    <input
-                      type="file"
-                      accept=".pdf,.png,.jpg,.jpeg"
-                      onChange={(e) => handleFileUpload('fireSafetyDoc', e.target.files[0])}
-                    />
-                  </label>
-                </div>
-
-                <div className="app-modal__doc-card">
-                  <div className="app-modal__doc-meta">
-                    <strong>4. Proof of Ownership or Agency</strong>
-                    <span>C of O, Lease Agreement, or Letter of Representation</span>
-                  </div>
-                  <label className="app-modal__file-label">
-                    <Upload size={14} />
-                    <span>{formData.proofOfOwnershipDoc ? 'Document Attached' : 'Upload File'}</span>
-                    <input
-                      type="file"
-                      accept=".pdf,.png,.jpg,.jpeg"
-                      onChange={(e) => handleFileUpload('proofOfOwnershipDoc', e.target.files[0])}
-                    />
-                  </label>
-                </div>
-              </div>
-            </div>
-
-            {/* ── Section G: Declaration and Submission ── */}
-            <div className="app-modal__section app-modal__section--declaration">
-              <div className="app-modal__section-header">
-                <ShieldCheck size={18} className="app-modal__section-icon" />
-                <h3>G. Declaration & Authorization</h3>
-              </div>
-              <div className="app-modal__declaration-box">
-                <label className="app-modal__checkbox-container">
-                  <input
-                    type="checkbox"
-                    name="declarationAgreed"
-                    checked={formData.declarationAgreed}
-                    onChange={handleChange}
-                  />
-                  <span>
-                    I solemnly declare that all information, contact details, and certifications submitted in this application are accurate and truthful. I acknowledge that Lodgekeys conducts periodic quality checks and reserves the right to decline or suspend listings with falsified records. *
-                  </span>
-                </label>
-                {errors.declarationAgreed && (
-                  <span className="app-modal__error-text">{errors.declarationAgreed}</span>
-                )}
-              </div>
-            </div>
-
-            {/* Footer Actions */}
-            <div className="app-modal__foot">
-              <button type="button" className="btn btn-outline" onClick={onClose} disabled={isSubmitting}>
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="btn btn-gold app-modal__submit-btn"
-                disabled={isSubmitting}
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 size={16} className="app-modal__spin" />
-                    <span>Saving to Database...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Submit Application for Review</span>
-                    <ArrowRight size={15} />
-                  </>
-                )}
-              </button>
-            </div>
+            {/* Action Button: Immediately below amenities grid */}
+            <button
+              type="submit"
+              className="init-modal-submit-btn"
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 size={18} className="init-spin-icon" />
+                  SUBMITTING APPLICATION...
+                </>
+              ) : (
+                'SUBMIT HOTEL APPLICATION'
+              )}
+            </button>
           </form>
         )}
       </div>

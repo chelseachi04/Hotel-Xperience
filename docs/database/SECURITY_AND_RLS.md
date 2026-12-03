@@ -124,14 +124,14 @@ Under our design rules:
 
 To provision the first administrator account safely:
 
-1. **Sign up the designated administrator user** through the application or Supabase Auth dashboard using a strong, verified password and company email address (e.g. `admin@lodgekeys.com`).
+1. **Sign up the designated administrator user** through the application or Supabase Auth dashboard using a strong, verified password and company email address (e.g. `hotelxperience@gmail.com`).
 2. **Execute the trusted administrative SQL elevation script** in the Supabase Dashboard SQL Editor (or via direct psql connection):
 
 ```sql
 -- Trusted Administrative Elevation Procedure
 DO $$
 DECLARE
-    v_admin_email TEXT := 'admin@lodgekeys.com'; -- Replace with the verified admin email
+    v_admin_email TEXT := 'hotelxperience@gmail.com'; -- Replace with the verified admin email
     v_user_id UUID;
 BEGIN
     SELECT id INTO v_user_id 

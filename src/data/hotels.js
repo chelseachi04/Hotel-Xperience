@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { hotelService } from '../services/hotelService';
+import { hotelService } from '../services/hotelService.js';
 
 export const sampleHotels = [
   {
@@ -806,7 +806,7 @@ export function publishNewHotel(appData) {
     checkIn: '2:00 PM',
     checkOut: '11:00 AM',
     contactPhone: appData.contactPhone || '+234 803 000 0000',
-    contactEmail: appData.contactEmail || 'stay@lodgekeys.com',
+    contactEmail: appData.contactEmail || 'hotelxperience@gmail.com',
     website: appData.website || '',
     policies: {
       checkIn: '2:00 PM',
@@ -1054,11 +1054,11 @@ export const faqData = [
     id: 1,
     question: 'Can I book a real stay through this preview?',
     answer:
-      'Not yet. This is an early visual preview of Lodgekeys. The sample properties and prices are illustrative and are not available for booking through this page.',
+      'Not yet. This is an early visual preview of HOTEL XPERIENCE. The sample properties and prices are illustrative and are not available for booking through this page.',
   },
   {
     id: 2,
-    question: 'Which hotels will be on Lodgekeys?',
+    question: 'Which hotels will be on HOTEL XPERIENCE?',
     answer:
       'We plan to feature carefully presented accommodation options in Abraka, with clear information to help guests decide where to stay.',
   },

@@ -273,7 +273,7 @@ export default function FAQ() {
                       id="faq-question"
                       rows={4}
                       className={`faq-form-textarea ${errors.question ? 'faq-form-input--error' : ''}`}
-                      placeholder="What would you like to know about Lodgekeys or staying in Abraka?"
+                      placeholder="What would you like to know about HOTEL XPERIENCE or staying in Abraka?"
                       value={formData.question}
                       onChange={(e) => setFormData({ ...formData, question: e.target.value })}
                     />

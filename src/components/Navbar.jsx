@@ -4,6 +4,7 @@ import { NavLink, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import NotificationBell from './NotificationBell';
 import HotelApplicationModal from './HotelApplicationModal';
+import logoImg from '../assets/logo.jpg';
 import './Navbar.css';
 
 const navLinks = [
@@ -63,7 +64,7 @@ export default function Navbar() {
   const dashboardPath =
     userRole === 'customer'
       ? '/dashboard'
-      : userRole === 'hotel_manager'
+      : (userRole === 'hotel_manager' || userRole === 'manager')
       ? '/manager/dashboard'
       : userRole === 'admin'
       ? '/admin/dashboard'
@@ -80,8 +81,8 @@ export default function Navbar() {
         <div className="navbar__inner container">
           {/* Brand */}
           <Link to="/" className="navbar__brand" onClick={closeMenu}>
-            <KeyRound size={20} strokeWidth={1.5} className="navbar__logo-icon" />
-            <span className="navbar__wordmark">lodgekeys.</span>
+            <img src={logoImg} alt="HOTEL XPERIENCE" className="navbar__logo-img" />
+            <span className="navbar__wordmark">HOTEL XPERIENCE</span>
           </Link>
 
           {/* Desktop Nav */}
@@ -168,8 +169,8 @@ export default function Navbar() {
           {/* Drawer Header */}
           <div className="navbar__drawer-header">
             <Link to="/" className="navbar__drawer-brand" onClick={closeMenu}>
-              <KeyRound size={20} strokeWidth={1.5} className="navbar__logo-icon" />
-              <span className="navbar__wordmark">lodgekeys.</span>
+              <img src={logoImg} alt="HOTEL XPERIENCE" className="navbar__logo-img" />
+              <span className="navbar__wordmark">HOTEL XPERIENCE</span>
             </Link>
             <button
               type="button"
@@ -211,7 +212,7 @@ export default function Navbar() {
                 <Building2 size={18} className="navbar__drawer-cta-icon" />
                 <div className="navbar__drawer-cta-text">
                   <strong>List Your Hotel</strong>
-                  <small>Partner with Lodgekeys in Abraka</small>
+                  <small>Partner with HOTEL XPERIENCE in Abraka</small>
                 </div>
               </button>
             </div>
@@ -221,7 +222,7 @@ export default function Navbar() {
               <div className="navbar__drawer-account">
                 <div className="navbar__drawer-user-info">
                   <div className="navbar__drawer-avatar">
-                    {currentUser.initials || 'LK'}
+                    {currentUser.initials || 'HX'}
                   </div>
                   <div className="navbar__drawer-user-meta">
                     <p className="navbar__drawer-user-name">{currentUser.fullName}</p>

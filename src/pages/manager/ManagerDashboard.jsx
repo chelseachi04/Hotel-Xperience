@@ -10,7 +10,7 @@ import {
   SlidersHorizontal, ArrowUpRight, Activity, CheckSquare, X,
   Edit3, Shield, Coffee, Plus, Trash2, Zap, Dumbbell,
   Sparkles, Tv, Wind, Loader2, RotateCcw, AlertTriangle,
-  EyeOff, Layers, Users, Menu
+  EyeOff, Layers, Users, Menu, ShieldCheck
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
@@ -20,31 +20,67 @@ import {
 } from '../../data/hotels';
 import { roomService } from '../../services/roomService';
 import { hotelService } from '../../services/hotelService';
+import { bookingService, getHotelLocalDate } from '../../services/bookingService';
+import logoImg from '../../assets/logo.jpg';
 import './ManagerDashboard.css';
 
-const MANAGER_HOTEL_SLUG = 'the-river-house-retreat';
-const STORAGE_KEY_MGR_RES      = 'lodgekeys_manager_reservations_v1';
-const STORAGE_KEY_MGR_ROOMS    = 'lodgekeys_manager_rooms_v1';
-const STORAGE_KEY_MGR_ACTIVITY = 'lodgekeys_manager_activity_v1';
-const STORAGE_KEY_MGR_SETTINGS = 'lodgekeys_manager_settings_v1';
+/**
+ * Calculates monthly room occupancy percentage for the past 6 months from real room inventory
+ * and valid database reservations. Returns an empty array if insufficient data exists.
+ */
+function computeSixMonthOccupancy(rooms, reservations) {
+  const activeRoomsCount = Array.isArray(rooms) ? rooms.filter(r => r.isActive !== false).length : 0;
+  const validRes = Array.isArray(reservations) ? reservations.filter(r => r.status !== 'cancelled') : [];
 
-function computeSixMonthOccupancy(currentRate) {
+  if (activeRoomsCount === 0 || validRes.length === 0) {
+    return [];
+  }
+
   const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const now = new Date();
+  const currentYear = now.getFullYear();
   const currentMonthIdx = now.getMonth();
   const result = [];
-  const historicalSeed = [58, 68, 74, 82, 89, 71, 76];
 
   for (let i = 5; i >= 0; i--) {
-    const idx = (currentMonthIdx - i + 12) % 12;
-    const m = monthNames[idx];
-    if (i === 0) {
-      result.push({ month: m, rate: Math.max(15, Math.min(100, Math.round(currentRate))) });
-    } else {
-      const rate = historicalSeed[(idx + 2) % historicalSeed.length];
-      result.push({ month: m, rate });
+    let year = currentYear;
+    let monthIdx = currentMonthIdx - i;
+    if (monthIdx < 0) {
+      monthIdx += 12;
+      year -= 1;
     }
+    const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+    const monthStart = new Date(year, monthIdx, 1);
+    const monthEnd = new Date(year, monthIdx, daysInMonth, 23, 59, 59, 999);
+
+    let occupiedRoomNights = 0;
+    for (const r of validRes) {
+      const arrStr = r.arrival || r.check_in_date;
+      const depStr = r.departure || r.check_out_date;
+      if (!arrStr || !depStr) continue;
+
+      const arrDate = new Date(arrStr);
+      const depDate = new Date(depStr);
+
+      const overlapStart = arrDate > monthStart ? arrDate : monthStart;
+      const overlapEnd = depDate < monthEnd ? depDate : monthEnd;
+
+      if (overlapEnd > overlapStart) {
+        const nights = Math.max(0, Math.round((overlapEnd - overlapStart) / (1000 * 60 * 60 * 24)));
+        occupiedRoomNights += nights;
+      }
+    }
+
+    const totalCapacityNights = activeRoomsCount * daysInMonth;
+    const rate = totalCapacityNights > 0 ? Math.min(100, Math.round((occupiedRoomNights / totalCapacityNights) * 100)) : 0;
+
+    result.push({
+      month: monthNames[monthIdx],
+      year,
+      rate,
+    });
   }
+
   return result;
 }
 
@@ -55,14 +91,6 @@ const SIDEBAR_NAV = [
   { id: 'reports',       icon: BarChart3,       label: 'Reports' },
   { id: 'notifications', icon: Bell,            label: 'Notifications', badge: true },
   { id: 'settings',      icon: Settings,        label: 'Hotel Settings' },
-];
-
-const SEED_RES = [
-  { id: 'LK-97AB028B', guestName: 'Emeka Okonkwo',     room: '101', roomTier: 'Deluxe Garden Room', arrival: '2026-10-18', departure: '2026-10-21', status: 'checked_in',  payment: 'Paid',         total: 135000, hotelSlug: MANAGER_HOTEL_SLUG, createdAt: new Date(Date.now()-7200000).toISOString(),   nights: 3 },
-  { id: 'LK-B4C12F7E', guestName: 'Adaeze Nwosu',      room: '204', roomTier: 'Executive Suite',    arrival: '2026-10-18', departure: '2026-10-20', status: 'confirmed',   payment: 'Pay at Hotel', total: 144000, hotelSlug: MANAGER_HOTEL_SLUG, createdAt: new Date(Date.now()-18000000).toISOString(),  nights: 2 },
-  { id: 'LK-F9A3D02C', guestName: 'Chukwuemeka Eze',   room: '308', roomTier: 'Family Suite',       arrival: '2026-10-19', departure: '2026-10-23', status: 'confirmed',   payment: 'Paid',         total: 440000, hotelSlug: MANAGER_HOTEL_SLUG, createdAt: new Date(Date.now()-28800000).toISOString(),  nights: 4 },
-  { id: 'LK-55DE190A', guestName: 'Ngozi Okafor',      room: '101', roomTier: 'Deluxe Garden Room', arrival: '2026-10-15', departure: '2026-10-17', status: 'checked_out', payment: 'Paid',         total: 90000,  hotelSlug: MANAGER_HOTEL_SLUG, createdAt: new Date(Date.now()-201600000).toISOString(), nights: 2 },
-  { id: 'LK-3E8B7712', guestName: 'Oluwaseun Adeyemi', room: '204', roomTier: 'Executive Suite',    arrival: '2026-10-12', departure: '2026-10-14', status: 'cancelled',   payment: 'Pending',      total: 144000, hotelSlug: MANAGER_HOTEL_SLUG, createdAt: new Date(Date.now()-432000000).toISOString(), nights: 2 },
 ];
 
 const DEFAULT_AMENITIES_LIST = [
@@ -137,24 +165,6 @@ function normalizeSettings(s) {
   };
 }
 
-const SEED_ROOMS = [
-  { number: '101', tier: 'Deluxe Garden Room', floor: 1, pricePerNight: 45000,  status: 'occupied',    lastCleaned: '2026-10-18', isActive: true, bed: 'King bed', capacity: 'Up to 2 guests', image: '/images/room-deluxe.jpg' },
-  { number: '102', tier: 'Deluxe Garden Room', floor: 1, pricePerNight: 45000,  status: 'available',   lastCleaned: '2026-10-17', isActive: true, bed: 'King bed', capacity: 'Up to 2 guests', image: '/images/room-deluxe.jpg' },
-  { number: '103', tier: 'Deluxe Garden Room', floor: 1, pricePerNight: 45000,  status: 'available',   lastCleaned: '2026-10-18', isActive: true, bed: 'King bed', capacity: 'Up to 2 guests', image: '/images/room-deluxe.jpg' },
-  { number: '201', tier: 'Executive Suite',    floor: 2, pricePerNight: 72000,  status: 'available',   lastCleaned: '2026-10-17', isActive: true, bed: 'King bed + Lounge', capacity: 'Up to 2 guests', image: '/images/hotel-1.jpg' },
-  { number: '204', tier: 'Executive Suite',    floor: 2, pricePerNight: 72000,  status: 'occupied',    lastCleaned: '2026-10-15', isActive: true, bed: 'King bed + Lounge', capacity: 'Up to 2 guests', image: '/images/hotel-1.jpg' },
-  { number: '205', tier: 'Executive Suite',    floor: 2, pricePerNight: 72000,  status: 'maintenance', lastCleaned: '2026-10-10', isActive: false, bed: 'King bed + Lounge', capacity: 'Up to 2 guests', image: '/images/hotel-1.jpg' },
-  { number: '301', tier: 'Family Suite',       floor: 3, pricePerNight: 110000, status: 'available',   lastCleaned: '2026-10-18', isActive: true, bed: 'Two queen beds', capacity: 'Up to 4 guests', image: '/images/stay-weekend.jpg' },
-  { number: '308', tier: 'Family Suite',       floor: 3, pricePerNight: 110000, status: 'reserved',    lastCleaned: '2026-10-18', isActive: true, bed: 'Two queen beds', capacity: 'Up to 4 guests', image: '/images/stay-weekend.jpg' },
-];
-
-const SEED_ACTIVITY = [
-  { id: 1, icon: 'checkin',  text: 'Emeka Okonkwo checked in · Room 101',           time: new Date(Date.now()-7200000).toISOString() },
-  { id: 2, icon: 'booking',  text: 'New reservation: Room 204 by Adaeze Nwosu',     time: new Date(Date.now()-18000000).toISOString() },
-  { id: 3, icon: 'booking',  text: 'New reservation: Room 308 by Chukwuemeka Eze',  time: new Date(Date.now()-28800000).toISOString() },
-  { id: 4, icon: 'checkout', text: 'Ngozi Okafor checked out · Room 101',           time: new Date(Date.now()-108000000).toISOString() },
-  { id: 5, icon: 'update',   text: 'Room inventory updated by manager',              time: new Date(Date.now()-172800000).toISOString() },
-];
 
 function loadStore(key, def) {
   try { const r = localStorage.getItem(key); return r ? JSON.parse(r) : def; } catch { return def; }
@@ -189,22 +199,26 @@ export default function ManagerDashboard() {
   const [searchParams] = useSearchParams();
 
   // Strict role check & manager state isolation
-  const isManager = isAuthenticated && userRole === 'hotel_manager';
+  const isManager = isAuthenticated && (userRole === 'hotel_manager' || userRole === 'manager');
   // Bind strictly to manager's assigned property to prevent cross-hotel data leakage
-  const managerHotelSlug = currentUser?.assignedHotel || currentUser?.hotelSlug || MANAGER_HOTEL_SLUG;
+  const managerHotelSlug = currentUser?.assignedHotel || currentUser?.hotelSlug || null;
+  const managerHotelId   = currentUser?.hotelId || null;
 
   const [activeSection, setActiveSection] = useState(
     (tab && SIDEBAR_NAV.some(n => n.id === tab)) ? tab : 'overview'
   );
 
   // Core Data States: Protected from state snooping if unauthorized
-  const [reservations, setReservations]   = useState(() => (isManager ? loadStore(STORAGE_KEY_MGR_RES, SEED_RES) : []));
-  const [rooms, setRooms]                 = useState(() => (isManager ? loadStore(STORAGE_KEY_MGR_ROOMS, SEED_ROOMS) : []));
-  const [categories, setCategories]       = useState(() => (isManager ? roomService.getCategories(managerHotelSlug) : []));
-  const [activityFeed, setActivityFeed]   = useState(() => (isManager ? loadStore(STORAGE_KEY_MGR_ACTIVITY, SEED_ACTIVITY) : []));
+  const [reservations, setReservations]   = useState([]);
+  const [rooms, setRooms]                 = useState([]);
+  const [categories, setCategories]       = useState([]);
+  const [activityFeed, setActivityFeed]   = useState([]);
+  const [isLoadingData, setIsLoadingData] = useState(true);
+  const [fetchError, setFetchError]       = useState(null);
   const [hotelSettings, setHotelSettings] = useState(() => {
     if (!isManager) return normalizeSettings(null);
-    const loaded = loadStore(STORAGE_KEY_MGR_SETTINGS, null);
+    const scopeKey = managerHotelSlug || managerHotelId || 'default';
+    const loaded = loadStore(`lodgekeys_mgr_settings_${scopeKey}`, null);
     return normalizeSettings(loaded);
   });
 
@@ -219,24 +233,35 @@ export default function ManagerDashboard() {
     setTimeout(() => setToast(null), 4000);
   }, []);
 
+  // Scoped persistent caching per hotel
   useEffect(() => {
-    if (isManager) saveStore(STORAGE_KEY_MGR_RES, reservations);
-  }, [isManager, reservations]);
-
-  useEffect(() => {
-    if (isManager) {
-      saveStore(STORAGE_KEY_MGR_ROOMS, rooms);
-      syncHotelRooms(managerHotelSlug, rooms);
+    if (isManager && (managerHotelSlug || managerHotelId)) {
+      const scopeKey = managerHotelSlug || managerHotelId;
+      saveStore(`lodgekeys_mgr_res_${scopeKey}`, reservations);
     }
-  }, [isManager, managerHotelSlug, rooms]);
+  }, [isManager, managerHotelSlug, managerHotelId, reservations]);
 
   useEffect(() => {
-    if (isManager) saveStore(STORAGE_KEY_MGR_ACTIVITY, activityFeed);
-  }, [isManager, activityFeed]);
+    if (isManager && (managerHotelSlug || managerHotelId)) {
+      const scopeKey = managerHotelSlug || managerHotelId;
+      saveStore(`lodgekeys_mgr_rooms_${scopeKey}`, rooms);
+      if (managerHotelSlug) syncHotelRooms(managerHotelSlug, rooms);
+    }
+  }, [isManager, managerHotelSlug, managerHotelId, rooms]);
 
   useEffect(() => {
-    if (isManager) saveStore(STORAGE_KEY_MGR_SETTINGS, hotelSettings);
-  }, [isManager, hotelSettings]);
+    if (isManager && (managerHotelSlug || managerHotelId)) {
+      const scopeKey = managerHotelSlug || managerHotelId;
+      saveStore(`lodgekeys_mgr_act_${scopeKey}`, activityFeed);
+    }
+  }, [isManager, managerHotelSlug, managerHotelId, activityFeed]);
+
+  useEffect(() => {
+    if (isManager && (managerHotelSlug || managerHotelId)) {
+      const scopeKey = managerHotelSlug || managerHotelId;
+      saveStore(`lodgekeys_mgr_settings_${scopeKey}`, hotelSettings);
+    }
+  }, [isManager, managerHotelSlug, managerHotelId, hotelSettings]);
 
   useEffect(() => {
     if (tab && SIDEBAR_NAV.some(n => n.id === tab)) {
@@ -256,12 +281,85 @@ export default function ManagerDashboard() {
       navigate('/admin/dashboard', { replace: true });
       return;
     }
-    if (userRole !== 'hotel_manager') navigate('/', { replace: true });
+    if (userRole !== 'hotel_manager' && userRole !== 'manager') navigate('/', { replace: true });
   }, [isAuthenticated, userRole, openAuth, navigate]);
 
-  // Sync new bookings from customer booking wizard into this manager's table (isolated to assigned property)
+  // Server-authoritative data loader from Supabase
+  const loadManagerData = useCallback(async () => {
+    if (!isManager || (!managerHotelSlug && !managerHotelId)) {
+      setIsLoadingData(false);
+      return;
+    }
+
+    setIsLoadingData(true);
+    setFetchError(null);
+
+    try {
+      const scopeKey = managerHotelSlug || managerHotelId;
+
+      // 1. Fetch real reservations from Supabase
+      const resResult = await bookingService.fetchManagerReservations(managerHotelId, managerHotelSlug);
+      if (resResult.error) {
+        setFetchError(resResult.error);
+        setIsLoadingData(false);
+        return;
+      }
+      const loadedRes = resResult.data || [];
+      setReservations(loadedRes);
+      saveStore(`lodgekeys_mgr_res_${scopeKey}`, loadedRes);
+
+      // 2. Fetch real physical rooms from Supabase
+      const loadedRooms = await roomService.fetchRooms(managerHotelSlug);
+      setRooms(loadedRooms || []);
+      saveStore(`lodgekeys_mgr_rooms_${scopeKey}`, loadedRooms || []);
+
+      // 3. Fetch room categories from Supabase
+      const loadedCats = await roomService.fetchCategories(managerHotelSlug);
+      setCategories(loadedCats || []);
+
+      // 4. Derive live operational activity feed strictly from genuine reservations
+      const derivedActivity = [];
+      loadedRes.forEach(r => {
+        if (r.status === 'checked_in') {
+          derivedActivity.push({
+            id: `act-in-${r.id}`,
+            icon: 'checkin',
+            text: `${r.guestName} checked in · Room ${r.room}`,
+            time: r.checkedInAt || r.createdAt,
+          });
+        } else if (r.status === 'checked_out') {
+          derivedActivity.push({
+            id: `act-out-${r.id}`,
+            icon: 'checkout',
+            text: `${r.guestName} checked out · Room ${r.room}`,
+            time: r.checkedOutAt || r.createdAt,
+          });
+        }
+        derivedActivity.push({
+          id: `act-book-${r.id}`,
+          icon: 'booking',
+          text: `Reservation ${r.id}: ${r.roomTier} by ${r.guestName}`,
+          time: r.createdAt,
+        });
+      });
+      derivedActivity.sort((a, b) => new Date(b.time) - new Date(a.time));
+      setActivityFeed(derivedActivity.slice(0, 25));
+      saveStore(`lodgekeys_mgr_act_${scopeKey}`, derivedActivity.slice(0, 25));
+    } catch (err) {
+      console.error('Failed loading manager dashboard data:', err);
+      setFetchError(err.message || 'Failed to load property data');
+    } finally {
+      setIsLoadingData(false);
+    }
+  }, [isManager, managerHotelId, managerHotelSlug]);
+
   useEffect(() => {
-    if (!isManager || !bookings || bookings.length === 0) return;
+    loadManagerData();
+  }, [loadManagerData]);
+
+  // Sync incoming booking events placed during the session for this property
+  useEffect(() => {
+    if (!isManager || !bookings || bookings.length === 0 || !managerHotelSlug) return;
     setReservations(prev => {
       const ids = new Set(prev.map(r => r.id));
       const incoming = bookings
@@ -283,7 +381,8 @@ export default function ManagerDashboard() {
       if (incoming.length === 0) return prev;
       setActivityFeed(feed => {
         const acts = incoming.map(r => ({
-          id: Date.now() + Math.random(), icon: 'booking',
+          id: Date.now() + Math.random(),
+          icon: 'booking',
           text: `New reservation: ${r.roomTier} (Rm ${r.room}) by ${r.guestName} · Ref ${r.id}`,
           time: r.createdAt,
         }));
@@ -293,24 +392,13 @@ export default function ManagerDashboard() {
     });
   }, [isManager, bookings, managerHotelSlug]);
 
-  // Live room & category inventory sync from Supabase
-  useEffect(() => {
-    if (!isManager || !managerHotelSlug) return;
-    let isMounted = true;
-    Promise.all([
-      roomService.fetchRooms(managerHotelSlug),
-      roomService.fetchCategories(managerHotelSlug),
-    ]).then(([liveRooms, liveCats]) => {
-      if (!isMounted) return;
-      if (liveRooms && liveRooms.length > 0) setRooms(liveRooms);
-      if (liveCats && liveCats.length > 0) setCategories(liveCats);
-    }).catch((err) => {
-      console.warn('Live room/category sync fallback:', err);
-    });
-    return () => { isMounted = false; };
-  }, [isManager, managerHotelSlug]);
-
-  const hotel = useHotel(managerHotelSlug, { includeDeleted: true }) || sampleHotels[0];
+  const liveHotel = useHotel(managerHotelSlug, { includeDeleted: true });
+  const hotel = liveHotel || {
+    name: currentUser?.hotelName || 'Your Hotel',
+    slug: managerHotelSlug || '',
+    location: 'Abraka, Delta State',
+    address: 'Abraka, Delta State',
+  };
 
   const handleSaveHotelSettings = useCallback((newSettings) => {
     setHotelSettings(newSettings);
@@ -453,7 +541,7 @@ export default function ManagerDashboard() {
 
   const handleDeleteHotel = useCallback(() => {
     deleteHotel(managerHotelSlug);
-    showToast('Hotel permanently deleted from Lodgekeys.', 'danger');
+    showToast('Hotel permanently deleted from HOTEL XPERIENCE.', 'danger');
   }, [managerHotelSlug, showToast]);
 
   const handleRestoreHotel = useCallback(() => {
@@ -462,18 +550,40 @@ export default function ManagerDashboard() {
   }, [managerHotelSlug, showToast]);
 
   const metrics = useMemo(() => {
-    const today     = new Date().toISOString().split('T')[0];
-    const arrivals  = reservations.filter(r => r.arrival === today && r.status !== 'cancelled').length;
-    const departures= reservations.filter(r => r.departure === today && r.status !== 'cancelled').length;
-    const occupied  = rooms.filter(r => r.status === 'occupied' || r.status === 'reserved').length;
-    const available = rooms.filter(r => r.status === 'available' && r.isActive).length;
-    const totalActive = rooms.filter(r => r.isActive).length;
-    const occupancy = totalActive > 0 ? Math.round((occupied / totalActive) * 100) : 0;
-    return { arrivals, departures, occupancy, available };
+    const today = getHotelLocalDate();
+    const arrivals = reservations.filter(r => r.arrival === today && r.status !== 'cancelled').length;
+    const departures = reservations.filter(r => r.departure === today && r.status !== 'cancelled').length;
+    const totalActive = rooms.filter(r => r.isActive !== false).length;
+    const inventoryConfigured = rooms.length > 0 && totalActive > 0;
+
+    if (!inventoryConfigured) {
+      return {
+        arrivals,
+        departures,
+        occupancy: '—',
+        occupancyNumeric: 0,
+        available: '—',
+        totalActive: 0,
+        inventoryConfigured: false,
+      };
+    }
+
+    const occupied = rooms.filter(r => (r.status === 'occupied' || r.status === 'reserved') && r.isActive !== false).length;
+    const available = rooms.filter(r => r.status === 'available' && r.isActive !== false).length;
+    const occupancyNumeric = Math.round((occupied / totalActive) * 100);
+    return {
+      arrivals,
+      departures,
+      occupancy: `${occupancyNumeric}%`,
+      occupancyNumeric,
+      available,
+      totalActive,
+      inventoryConfigured: true,
+    };
   }, [reservations, rooms]);
 
   const filteredRes = useMemo(() => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = getHotelLocalDate();
     return reservations.filter(r => {
       const q  = searchQuery.trim().toLowerCase();
       const ms = !q ||
@@ -506,7 +616,7 @@ export default function ManagerDashboard() {
       bookingRef: r.id,
       hotelName: hotel.name,
       hotelAddress: hotel.address || hotel.location || 'River Road, Off Ethiope Waterway, Abraka, Delta State',
-      hotelSlug: r.hotelSlug || MANAGER_HOTEL_SLUG,
+      hotelSlug: r.hotelSlug || managerHotelSlug || '',
       roomNumber: `Room ${r.room}`,
       roomName: r.roomTier || 'Standard Room',
       roomPriceNumeric: roomPrice,
@@ -528,7 +638,7 @@ export default function ManagerDashboard() {
       checkedInAt: r.checkedInAt,
       checkedOutAt: r.checkedOutAt,
     });
-  }, [hotel, setActiveReceipt]);
+  }, [hotel, managerHotelSlug, setActiveReceipt]);
 
   // Check-In & Check-Out State Machine + Cross-Storage Syncing
   const updateResStatus = useCallback((id, status) => {
@@ -560,7 +670,7 @@ export default function ManagerDashboard() {
         setRooms(prevRooms => {
           const updated = prevRooms.map(rm => String(rm.number) === String(roomNum) ? { ...rm, status: 'occupied' } : rm);
           saveStore(STORAGE_KEY_MGR_ROOMS, updated);
-          syncHotelRooms(MANAGER_HOTEL_SLUG, updated);
+          if (managerHotelSlug) syncHotelRooms(managerHotelSlug, updated);
           return updated;
         });
 
@@ -577,7 +687,7 @@ export default function ManagerDashboard() {
         setRooms(prevRooms => {
           const updated = prevRooms.map(rm => String(rm.number) === String(roomNum) ? { ...rm, status: 'available', lastCleaned: nowIso.split('T')[0] } : rm);
           saveStore(STORAGE_KEY_MGR_ROOMS, updated);
-          syncHotelRooms(MANAGER_HOTEL_SLUG, updated);
+          if (managerHotelSlug) syncHotelRooms(managerHotelSlug, updated);
           return updated;
         });
 
@@ -593,7 +703,7 @@ export default function ManagerDashboard() {
         setRooms(prevRooms => {
           const updated = prevRooms.map(rm => String(rm.number) === String(roomNum) && rm.status === 'reserved' ? { ...rm, status: 'available' } : rm);
           saveStore(STORAGE_KEY_MGR_ROOMS, updated);
-          syncHotelRooms(MANAGER_HOTEL_SLUG, updated);
+          if (managerHotelSlug) syncHotelRooms(managerHotelSlug, updated);
           return updated;
         });
 
@@ -606,6 +716,11 @@ export default function ManagerDashboard() {
 
         showToast(`Reservation ${res.id} has been cancelled.`, 'warning');
       }
+
+      // Persist status change to Supabase database
+      bookingService.updateReservationStatus(id, status, managerHotelSlug).catch(err => {
+        console.warn('[ManagerDashboard] Failed to sync status to Supabase:', err);
+      });
     }
 
     // Immediate sync with localStorage for Customer Dashboard
@@ -645,7 +760,7 @@ export default function ManagerDashboard() {
 
     window.dispatchEvent(new Event('storage'));
     setActionMenuId(null);
-  }, [reservations, showToast]);
+  }, [reservations, showToast, managerHotelSlug]);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const handleLogout = () => { signOut(); navigate('/'); };
@@ -655,7 +770,7 @@ export default function ManagerDashboard() {
     navigate(`/manager/${id}${search}`);
   };
 
-  if (!isAuthenticated || (userRole !== 'hotel_manager' && userRole !== 'admin')) {
+  if (!isAuthenticated || (userRole !== 'hotel_manager' && userRole !== 'manager' && userRole !== 'admin')) {
     return (
       <div className="mgr-gate">
         <div className="mgr-gate__inner">
@@ -663,6 +778,30 @@ export default function ManagerDashboard() {
           <h2>Manager Access Required</h2>
           <p>This portal is restricted to hotel managers and admins.</p>
           <button className="mgr-gate__btn" onClick={() => openAuth('signin')}>Sign In</button>
+        </div>
+      </div>
+    );
+  }
+
+  // Prevent manager seeing any unassigned or cross-hotel data if not assigned to a hotel
+  if ((userRole === 'hotel_manager' || userRole === 'manager') && !managerHotelSlug && !managerHotelId) {
+    return (
+      <div className="mgr-unassigned-gate">
+        <div className="mgr-unassigned-gate__inner">
+          <Building2 size={48} strokeWidth={1.5} />
+          <h2>No Hotel Assigned Yet</h2>
+          <p>
+            Your manager account is approved, but your profile has not yet been assigned to a hotel property.
+            Please contact an administrator to complete your property assignment.
+          </p>
+          <div className="mgr-unassigned-gate__actions">
+            <Link to="/" className="mgr-action-btn">
+              <ArrowLeft size={16} /> Back to HOTEL XPERIENCE
+            </Link>
+            <button type="button" className="mgr-action-btn mgr-action-btn--outline" onClick={handleLogout}>
+              <LogOut size={16} /> Log Out
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -683,7 +822,10 @@ export default function ManagerDashboard() {
       <aside className={`mgr-sidebar ${mobileMenuOpen ? 'mgr-sidebar--open' : ''}`}>
         <div className="mgr-sidebar__brand">
           <div className="mgr-sidebar__brand-row">
-            <Link to="/" className="mgr-sidebar__logo" onClick={() => setMobileMenuOpen(false)}>lodgekeys.</Link>
+            <Link to="/" className="mgr-sidebar__logo" onClick={() => setMobileMenuOpen(false)}>
+              <img src={logoImg} alt="HOTEL XPERIENCE" className="mgr-sidebar__logo-img" />
+              <span>HOTEL XPERIENCE</span>
+            </Link>
             <button
               type="button"
               className="mgr-sidebar__close-btn"
@@ -717,7 +859,7 @@ export default function ManagerDashboard() {
         </nav>
         <div className="mgr-sidebar__footer">
           <Link to="/" className="mgr-sidebar__util" onClick={() => setMobileMenuOpen(false)}>
-            <ArrowLeft size={16} /><span>Back to Lodgekeys</span>
+            <ArrowLeft size={16} /><span>Back to HOTEL XPERIENCE</span>
           </Link>
           <button className="mgr-sidebar__util mgr-sidebar__util--logout" onClick={handleLogout}>
             <LogOut size={16} /><span>Log Out</span>
@@ -793,12 +935,30 @@ export default function ManagerDashboard() {
         )}
 
         <div className="mgr-content">
-          {activeSection === 'overview'      && <OverviewSection hotel={hotel} metrics={metrics} reservations={reservations} rooms={rooms} activityFeed={activityFeed} handleNav={handleNav} onOpenReceipt={handleOpenReceipt} />}
-          {activeSection === 'rooms'         && <RoomsSection hotel={hotel} rooms={rooms} categories={categories} reservations={reservations} onAddRoom={handleAddRoom} onUpdateRoom={handleUpdateRoom} onDeleteRoom={handleDeleteRoom} onSaveCategory={handleSaveCategory} onSyncCategoryRooms={handleSyncCategoryRooms} initialStatusFilter={searchParams.get('status') || 'all'} />}
-          {activeSection === 'reservations'  && <ReservationsSection reservations={filteredRes} allReservations={reservations} searchQuery={searchQuery} setSearchQuery={setSearchQuery} statusFilter={statusFilter} setStatusFilter={setStatusFilter} updateResStatus={updateResStatus} actionMenuId={actionMenuId} setActionMenuId={setActionMenuId} onOpenReceipt={handleOpenReceipt} />}
-          {activeSection === 'reports'       && <ReportsSection reservations={reservations} rooms={rooms} />}
-          {activeSection === 'notifications' && <NotificationsSection notifications={notifications} unreadCount={unreadCount} markAllAsRead={markAllAsRead} clearNotification={clearNotification} />}
-          {activeSection === 'settings'      && <SettingsSection hotel={hotel} hotelSettings={hotelSettings} onSave={handleSaveHotelSettings} onToggleDelist={handleToggleDelist} onDeleteHotel={handleDeleteHotel} onRestoreHotel={handleRestoreHotel} />}
+          {isLoadingData ? (
+            <div className="mgr-loading-state">
+              <div className="mgr-loading-spinner" />
+              <span>Loading property data...</span>
+            </div>
+          ) : (
+            <>
+              {fetchError && (
+                <div className="mgr-error-banner">
+                  <AlertTriangle size={18} />
+                  <span>{fetchError}</span>
+                  <button type="button" className="mgr-retry-btn" onClick={loadManagerData}>
+                    Retry
+                  </button>
+                </div>
+              )}
+              {activeSection === 'overview'      && <OverviewSection hotel={hotel} metrics={metrics} reservations={reservations} rooms={rooms} activityFeed={activityFeed} handleNav={handleNav} onOpenReceipt={handleOpenReceipt} />}
+              {activeSection === 'rooms'         && <RoomsSection hotel={hotel} rooms={rooms} categories={categories} reservations={reservations} onAddRoom={handleAddRoom} onUpdateRoom={handleUpdateRoom} onDeleteRoom={handleDeleteRoom} onSaveCategory={handleSaveCategory} onSyncCategoryRooms={handleSyncCategoryRooms} initialStatusFilter={searchParams.get('status') || 'all'} />}
+              {activeSection === 'reservations'  && <ReservationsSection hotel={hotel} reservations={filteredRes} allReservations={reservations} searchQuery={searchQuery} setSearchQuery={setSearchQuery} statusFilter={statusFilter} setStatusFilter={setStatusFilter} updateResStatus={updateResStatus} actionMenuId={actionMenuId} setActionMenuId={setActionMenuId} onOpenReceipt={handleOpenReceipt} handleNav={handleNav} />}
+              {activeSection === 'reports'       && <ReportsSection hotel={hotel} reservations={reservations} rooms={rooms} />}
+              {activeSection === 'notifications' && <NotificationsSection notifications={notifications} unreadCount={unreadCount} markAllAsRead={markAllAsRead} clearNotification={clearNotification} />}
+              {activeSection === 'settings'      && <SettingsSection hotel={hotel} hotelSettings={hotelSettings} onSave={handleSaveHotelSettings} onToggleDelist={handleToggleDelist} onDeleteHotel={handleDeleteHotel} onRestoreHotel={handleRestoreHotel} />}
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -810,7 +970,7 @@ export default function ManagerDashboard() {
 // ══════════════════════════════════════════════════════════════
 function OverviewSection({ hotel, metrics, reservations, rooms, activityFeed, handleNav, onOpenReceipt }) {
   const todayStr = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  const dynamicOccupancy = useMemo(() => computeSixMonthOccupancy(metrics.occupancy), [metrics.occupancy]);
+  const dynamicOccupancy = useMemo(() => computeSixMonthOccupancy(rooms, reservations), [rooms, reservations]);
   const dateRangeStr = dynamicOccupancy.length > 0
     ? `${dynamicOccupancy[0].month} – ${dynamicOccupancy[dynamicOccupancy.length - 1].month} ${new Date().getFullYear()}`
     : 'Last 6 Months';
@@ -873,10 +1033,14 @@ function OverviewSection({ hotel, metrics, reservations, rooms, activityFeed, ha
           <div className="mgr-kpi-card__icon-wrap"><TrendingUp size={22} /></div>
           <div className="mgr-kpi-card__body">
             <span className="mgr-kpi-card__label">Occupancy Rate</span>
-            <span className="mgr-kpi-card__value">{metrics.occupancy}%</span>
-            <div className="mgr-kpi-card__bar-wrap">
-              <div className="mgr-kpi-card__bar" style={{ width: `${metrics.occupancy}%` }} />
-            </div>
+            <span className="mgr-kpi-card__value">{metrics.occupancy}</span>
+            {metrics.inventoryConfigured ? (
+              <div className="mgr-kpi-card__bar-wrap">
+                <div className="mgr-kpi-card__bar" style={{ width: `${metrics.occupancyNumeric}%` }} />
+              </div>
+            ) : (
+              <span className="mgr-kpi-card__sub">Inventory not configured</span>
+            )}
           </div>
           <ArrowUpRight size={16} className="mgr-kpi-card__arrow" />
         </button>
@@ -892,7 +1056,7 @@ function OverviewSection({ hotel, metrics, reservations, rooms, activityFeed, ha
           <div className="mgr-kpi-card__body">
             <span className="mgr-kpi-card__label">Available Rooms</span>
             <span className="mgr-kpi-card__value">{metrics.available}</span>
-            <span className="mgr-kpi-card__sub">Ready to receive guests</span>
+            <span className="mgr-kpi-card__sub">{metrics.inventoryConfigured ? 'Ready to receive guests' : 'Inventory not configured'}</span>
           </div>
           <ArrowUpRight size={16} className="mgr-kpi-card__arrow" />
         </button>
@@ -906,20 +1070,28 @@ function OverviewSection({ hotel, metrics, reservations, rooms, activityFeed, ha
               <h3 className="mgr-chart-card__title">Monthly Occupancy</h3>
               <p className="mgr-chart-card__subtitle">Room fill rate over 6 months</p>
             </div>
-            <span className="mgr-chart-card__badge">{dateRangeStr}</span>
+            {dynamicOccupancy.length > 0 && <span className="mgr-chart-card__badge">{dateRangeStr}</span>}
           </div>
-          <div className="mgr-chart">
-            {dynamicOccupancy.map((d, i) => (
-              <div key={i} className="mgr-chart__col">
-                <div className="mgr-chart__bar-wrap">
-                  <div className="mgr-chart__bar" style={{ height: `${d.rate}%` }} title={`${d.month}: ${d.rate}%`}>
-                    <span className="mgr-chart__bar-label">{d.rate}%</span>
+          {dynamicOccupancy.length > 0 ? (
+            <div className="mgr-chart">
+              {dynamicOccupancy.map((d, i) => (
+                <div key={i} className="mgr-chart__col">
+                  <div className="mgr-chart__bar-wrap">
+                    <div className="mgr-chart__bar" style={{ height: `${d.rate}%` }} title={`${d.month}: ${d.rate}%`}>
+                      <span className="mgr-chart__bar-label">{d.rate}%</span>
+                    </div>
                   </div>
+                  <span className="mgr-chart__month">{d.month}</span>
                 </div>
-                <span className="mgr-chart__month">{d.month}</span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          ) : (
+            <div className="mgr-chart-empty">
+              <TrendingUp size={32} strokeWidth={1.5} />
+              <p>No historical occupancy data yet</p>
+              <span>Monthly fill rates will be calculated as real reservations and stays are completed.</span>
+            </div>
+          )}
         </div>
 
         <div className="mgr-activity-card">
@@ -927,22 +1099,30 @@ function OverviewSection({ hotel, metrics, reservations, rooms, activityFeed, ha
             <h3 className="mgr-activity-card__title">Property Activity</h3>
             <span className="mgr-activity-card__live"><Activity size={12} /> Live</span>
           </div>
-          <ul className="mgr-activity-feed">
-            {activityFeed.slice(0, 7).map((item, i) => (
-              <li key={item.id || i} className="mgr-activity-item">
-                <div className={`mgr-activity-item__icon mgr-activity-item__icon--${item.icon}`}>
-                  {item.icon === 'checkin'  && <DoorOpen size={14} />}
-                  {item.icon === 'checkout' && <DoorClosed size={14} />}
-                  {item.icon === 'booking'  && <CalendarCheck size={14} />}
-                  {item.icon === 'update'   && <RefreshCcw size={14} />}
-                </div>
-                <div className="mgr-activity-item__body">
-                  <p className="mgr-activity-item__text">{item.text}</p>
-                  <span className="mgr-activity-item__time">{getRelativeTime(item.time)}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
+          {activityFeed.length > 0 ? (
+            <ul className="mgr-activity-feed">
+              {activityFeed.slice(0, 7).map((item, i) => (
+                <li key={item.id || i} className="mgr-activity-item">
+                  <div className={`mgr-activity-item__icon mgr-activity-item__icon--${item.icon}`}>
+                    {item.icon === 'checkin'  && <DoorOpen size={14} />}
+                    {item.icon === 'checkout' && <DoorClosed size={14} />}
+                    {item.icon === 'booking'  && <CalendarCheck size={14} />}
+                    {item.icon === 'update'   && <RefreshCcw size={14} />}
+                  </div>
+                  <div className="mgr-activity-item__body">
+                    <p className="mgr-activity-item__text">{item.text}</p>
+                    <span className="mgr-activity-item__time">{getRelativeTime(item.time)}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="mgr-activity-empty">
+              <Activity size={32} strokeWidth={1.5} />
+              <p>No property activity recorded yet</p>
+              <span>Live front-desk check-ins, check-outs, and booking updates will appear here.</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -950,18 +1130,36 @@ function OverviewSection({ hotel, metrics, reservations, rooms, activityFeed, ha
       <div className="mgr-quick-table">
         <div className="mgr-quick-table__header">
           <h3 className="mgr-quick-table__title">Recent Reservations</h3>
-          <button className="mgr-quick-table__view-all" onClick={() => handleNav('reservations')}>
-            View all <ArrowUpRight size={14} />
-          </button>
+          {reservations.length > 0 && (
+            <button className="mgr-quick-table__view-all" onClick={() => handleNav('reservations')}>
+              View all <ArrowUpRight size={14} />
+            </button>
+          )}
         </div>
-        <ReservationsTable
-          reservations={reservations.slice(0, 5)}
-          onStatusChange={null}
-          actionMenuId={null}
-          setActionMenuId={() => {}}
-          onOpenReceipt={onOpenReceipt}
-          compact
-        />
+        {reservations.length > 0 ? (
+          <ReservationsTable
+            reservations={reservations.slice(0, 5)}
+            onStatusChange={null}
+            actionMenuId={null}
+            setActionMenuId={() => {}}
+            onOpenReceipt={onOpenReceipt}
+            compact
+          />
+        ) : (
+          <div className="mgr-empty-card">
+            <CalendarCheck size={36} strokeWidth={1.5} />
+            <h4>No reservations yet</h4>
+            <p>When guests book stays at {hotel.name}, their details, status, and vouchers will appear here.</p>
+            <div className="mgr-empty-card__actions">
+              <button type="button" className="mgr-action-btn" onClick={() => handleNav('rooms')}>
+                <BedDouble size={15} /> Set Up Room Inventory
+              </button>
+              <button type="button" className="mgr-action-btn mgr-action-btn--outline" onClick={() => handleNav('settings')}>
+                <Settings size={15} /> Property Settings
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -971,6 +1169,7 @@ function OverviewSection({ hotel, metrics, reservations, rooms, activityFeed, ha
 // RESERVATIONS SECTION
 // ══════════════════════════════════════════════════════════════
 function ReservationsSection({
+  hotel,
   reservations,
   allReservations,
   searchQuery,
@@ -981,6 +1180,7 @@ function ReservationsSection({
   actionMenuId,
   setActionMenuId,
   onOpenReceipt,
+  handleNav,
 }) {
   const STATUS_OPTIONS = [
     { value: 'all', label: 'All Statuses' },
@@ -992,7 +1192,7 @@ function ReservationsSection({
     { value: 'cancelled', label: 'Cancelled' },
   ];
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = getHotelLocalDate();
   const arrivalsCount = allReservations.filter(r => r.arrival === today && r.status !== 'cancelled').length;
   const departuresCount = allReservations.filter(r => r.departure === today && r.status !== 'cancelled').length;
   const confirmedCount = allReservations.filter(r => (r.status === 'confirmed' || r.status === 'reserved')).length;
@@ -1066,30 +1266,49 @@ function ReservationsSection({
         </div>
       )}
 
-      <ReservationsTable
-        reservations={reservations}
-        onStatusChange={updateResStatus}
-        actionMenuId={actionMenuId}
-        setActionMenuId={setActionMenuId}
-        onOpenReceipt={onOpenReceipt}
-        compact={false}
-      />
-
-      {reservations.length === 0 && (
-        <div className="mgr-empty">
-          <CalendarCheck size={36} strokeWidth={1.5} />
-          <p>No reservations match your filters.</p>
-          {(searchQuery || statusFilter !== 'all') && (
-            <button
-              type="button"
-              className="mgr-action-btn"
-              style={{ marginTop: '10px' }}
-              onClick={() => { setSearchQuery(''); setStatusFilter('all'); }}
-            >
-              Reset Search &amp; Filters
-            </button>
-          )}
+      {allReservations.length === 0 ? (
+        <div className="mgr-empty-card mgr-empty-card--large">
+          <CalendarCheck size={44} strokeWidth={1.5} />
+          <h3>No reservations yet</h3>
+          <p>
+            Your property currently has no guest bookings. Ensure your room inventory and categories are set up so guests can find and reserve rooms.
+          </p>
+          <div className="mgr-empty-card__actions">
+            {handleNav && (
+              <button type="button" className="mgr-action-btn" onClick={() => handleNav('rooms')}>
+                <BedDouble size={16} /> Manage Room Inventory
+              </button>
+            )}
+          </div>
         </div>
+      ) : (
+        <>
+          <ReservationsTable
+            reservations={reservations}
+            onStatusChange={updateResStatus}
+            actionMenuId={actionMenuId}
+            setActionMenuId={setActionMenuId}
+            onOpenReceipt={onOpenReceipt}
+            compact={false}
+          />
+
+          {reservations.length === 0 && (
+            <div className="mgr-empty">
+              <CalendarCheck size={36} strokeWidth={1.5} />
+              <p>No reservations match your filters.</p>
+              {(searchQuery || statusFilter !== 'all') && (
+                <button
+                  type="button"
+                  className="mgr-action-btn"
+                  style={{ marginTop: '10px' }}
+                  onClick={() => { setSearchQuery(''); setStatusFilter('all'); }}
+                >
+                  Reset Search &amp; Filters
+                </button>
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );
@@ -2368,13 +2587,18 @@ function RoomsSection({
 // ══════════════════════════════════════════════════════════════
 // REPORTS
 // ══════════════════════════════════════════════════════════════
-function ReportsSection({ reservations, rooms }) {
+function ReportsSection({ hotel, reservations, rooms }) {
   const totalRev     = reservations.filter(r => r.status !== 'cancelled').reduce((s, r) => s + (r.total || 0), 0);
   const confirmedRev = reservations.filter(r => r.status === 'confirmed' || r.status === 'checked_in').reduce((s, r) => s + (r.total || 0), 0);
   const completedRev = reservations.filter(r => r.status === 'checked_out').reduce((s, r) => s + (r.total || 0), 0);
-  const totalActive  = rooms.filter(r => r.isActive).length;
-  const occupied     = rooms.filter(r => r.status === 'occupied' || r.status === 'reserved').length;
-  const occupancy    = totalActive > 0 ? Math.round((occupied / totalActive) * 100) : 0;
+  const totalActive  = rooms.filter(r => r.isActive !== false).length;
+  const occupied     = rooms.filter(r => (r.status === 'occupied' || r.status === 'reserved') && r.isActive !== false).length;
+  const occupancyDisplay = totalActive > 0 ? `${Math.round((occupied / totalActive) * 100)}%` : '—';
+
+  const dynamicOccupancy = useMemo(() => computeSixMonthOccupancy(rooms, reservations), [rooms, reservations]);
+  const dateRangeStr = dynamicOccupancy.length > 0
+    ? `${dynamicOccupancy[0].month} – ${dynamicOccupancy[dynamicOccupancy.length - 1].month} ${new Date().getFullYear()}`
+    : 'Last 6 Months';
 
   return (
     <div className="mgr-section">
@@ -2388,7 +2612,7 @@ function ReportsSection({ reservations, rooms }) {
         <div className="mgr-report-card"><BarChart3 size={20} className="mgr-report-card__icon" /><span className="mgr-report-card__label">Total Revenue (Active)</span><span className="mgr-report-card__value">{fmtNGN(totalRev)}</span></div>
         <div className="mgr-report-card"><CalendarCheck size={20} className="mgr-report-card__icon" /><span className="mgr-report-card__label">Upcoming (Confirmed)</span><span className="mgr-report-card__value">{fmtNGN(confirmedRev)}</span></div>
         <div className="mgr-report-card"><CheckCircle2 size={20} className="mgr-report-card__icon" /><span className="mgr-report-card__label">Collected (Checked Out)</span><span className="mgr-report-card__value">{fmtNGN(completedRev)}</span></div>
-        <div className="mgr-report-card"><TrendingUp size={20} className="mgr-report-card__icon" /><span className="mgr-report-card__label">Current Occupancy</span><span className="mgr-report-card__value">{occupancy}%</span></div>
+        <div className="mgr-report-card"><TrendingUp size={20} className="mgr-report-card__icon" /><span className="mgr-report-card__label">Current Occupancy</span><span className="mgr-report-card__value">{occupancyDisplay}</span></div>
       </div>
       <div className="mgr-chart-card mgr-chart-card--full">
         <div className="mgr-chart-card__header">
@@ -2396,20 +2620,28 @@ function ReportsSection({ reservations, rooms }) {
             <h3 className="mgr-chart-card__title">Monthly Occupancy Trend</h3>
             <p className="mgr-chart-card__subtitle">6-month room fill rate overview</p>
           </div>
-          <span className="mgr-chart-card__badge">May \u2013 Oct 2026</span>
+          {dynamicOccupancy.length > 0 && <span className="mgr-chart-card__badge">{dateRangeStr}</span>}
         </div>
-        <div className="mgr-chart mgr-chart--tall">
-          {MONTHLY_OCCUPANCY.map((d, i) => (
-            <div key={i} className="mgr-chart__col">
-              <div className="mgr-chart__bar-wrap">
-                <div className="mgr-chart__bar" style={{ height: `${d.rate}%` }} title={`${d.month}: ${d.rate}%`}>
-                  <span className="mgr-chart__bar-label">{d.rate}%</span>
+        {dynamicOccupancy.length > 0 ? (
+          <div className="mgr-chart mgr-chart--tall">
+            {dynamicOccupancy.map((d, i) => (
+              <div key={i} className="mgr-chart__col">
+                <div className="mgr-chart__bar-wrap">
+                  <div className="mgr-chart__bar" style={{ height: `${d.rate}%` }} title={`${d.month}: ${d.rate}%`}>
+                    <span className="mgr-chart__bar-label">{d.rate}%</span>
+                  </div>
                 </div>
+                <span className="mgr-chart__month">{d.month}</span>
               </div>
-              <span className="mgr-chart__month">{d.month}</span>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <div className="mgr-chart-empty">
+            <TrendingUp size={36} strokeWidth={1.5} />
+            <p>No historical occupancy data yet</p>
+            <span>Monthly fill rates will be calculated as real reservations and stays are completed.</span>
+          </div>
+        )}
       </div>
       <div className="mgr-report-breakdown">
         <h3 className="mgr-report-breakdown__title">Booking Status Breakdown</h3>
@@ -2826,7 +3058,7 @@ function SettingsSection({ hotel, hotelSettings, onSave, onToggleDelist, onDelet
           <div>
             <h4 className="mgr-settings-card__title mgr-text-danger">Danger Zone</h4>
             <p className="mgr-settings-card__subtitle">
-              Manage property visibility or permanently remove this hotel listing from Lodgekeys.
+              Manage property visibility or permanently remove this hotel listing from HOTEL XPERIENCE.
             </p>
           </div>
         </div>
@@ -2876,7 +3108,7 @@ function SettingsSection({ hotel, hotelSettings, onSave, onToggleDelist, onDelet
             onClick={() => setShowDeleteModal(true)}
             id="btn-open-delete-hotel"
           >
-            <Trash2 size={14} /> Delete Hotel from Lodgekeys
+            <Trash2 size={14} /> Delete Hotel from HOTEL XPERIENCE
           </button>
         </div>
       </div>
@@ -3029,7 +3261,7 @@ function DeleteHotelModal({ isOpen, onClose, onConfirm, hotelName }) {
             <AlertTriangle size={22} />
           </div>
           <div>
-            <h3 className="mgr-modal-title mgr-text-danger">Delete Hotel from Lodgekeys</h3>
+            <h3 className="mgr-modal-title mgr-text-danger">Delete Hotel from HOTEL XPERIENCE</h3>
             <p className="mgr-modal-subtitle">Permanently remove this property listing and inventory.</p>
           </div>
           <button type="button" className="mgr-modal-close" onClick={onClose}><X size={18} /></button>
@@ -3039,7 +3271,7 @@ function DeleteHotelModal({ isOpen, onClose, onConfirm, hotelName }) {
           <div className="mgr-danger-notice">
             <p>
               Are you sure you want to permanently remove <strong>{hotelName}</strong>?
-              This will erase the hotel overview, rooms inventory, guest view, and public search listing on Lodgekeys.
+              This will erase the hotel overview, rooms inventory, guest view, and public search listing on HOTEL XPERIENCE.
             </p>
           </div>
 

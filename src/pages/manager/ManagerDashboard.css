@@ -1,6 +1,6 @@
 /* ==========================================================================
    HOTEL MANAGER PORTAL STYLES (ManagerDashboard.css)
-   Lodgekeys Hotel Management System
+   HOTEL XPERIENCE Hotel Management System
    ========================================================================== */
 
 :root {
@@ -118,12 +118,24 @@
 }
 
 .mgr-sidebar__logo {
-  font-size: 23px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
   font-weight: 800;
-  letter-spacing: -0.03em;
+  letter-spacing: 0.04em;
   color: #ffffff;
   text-decoration: none;
+  text-transform: uppercase;
   transition: opacity 0.2s ease;
+}
+
+.mgr-sidebar__logo-img {
+  height: 32px;
+  max-width: 44px;
+  object-fit: contain;
+  border-radius: 4px;
+  flex-shrink: 0;
 }
 
 .mgr-sidebar__logo:hover {
@@ -2328,6 +2340,169 @@
 .mgr-empty p {
   font-size: 14px;
   margin: 0;
+}
+
+.mgr-empty-card {
+  text-align: center;
+  padding: 44px 24px;
+  background: #ffffff;
+  border: 1px dashed var(--mgr-border);
+  border-radius: 12px;
+  color: var(--mgr-text-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.mgr-empty-card--large {
+  padding: 64px 32px;
+}
+
+.mgr-empty-card h3 {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--mgr-text);
+  margin: 4px 0 0;
+}
+
+.mgr-empty-card p {
+  font-size: 14px;
+  color: var(--mgr-text-muted);
+  max-width: 480px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.mgr-empty-card__actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.mgr-chart-empty,
+.mgr-activity-empty {
+  text-align: center;
+  padding: 40px 20px;
+  color: var(--mgr-text-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+}
+
+.mgr-chart-empty__icon,
+.mgr-empty-icon {
+  color: var(--mgr-text-subtle);
+  margin-bottom: 12px;
+}
+
+.mgr-chart-empty__title,
+.mgr-activity-empty__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--mgr-text);
+  margin: 0 0 6px;
+}
+
+.mgr-chart-empty__sub,
+.mgr-activity-empty__sub {
+  font-size: 13px;
+  color: var(--mgr-text-muted);
+  max-width: 320px;
+  margin: 0;
+  line-height: 1.4;
+}
+
+.mgr-loading-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 64px 20px;
+  color: var(--mgr-text-muted);
+  gap: 16px;
+}
+
+.mgr-loading-spinner {
+  animation: mgr-spin 1s linear infinite;
+  color: var(--mgr-gold);
+}
+
+@keyframes mgr-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.mgr-error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  padding: 16px 20px;
+  margin-bottom: 24px;
+  color: #991b1b;
+}
+
+.mgr-error-banner h4 {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0 0 4px;
+}
+
+.mgr-error-banner p {
+  font-size: 13px;
+  margin: 0;
+  color: #b91c1c;
+}
+
+.mgr-unassigned-gate {
+  max-width: 540px;
+  margin: 60px auto;
+  text-align: center;
+  padding: 48px 32px;
+  background: #ffffff;
+  border-radius: 16px;
+  border: 1px solid var(--mgr-border);
+  box-shadow: 0 10px 25px rgba(0,0,0,0.04);
+}
+
+.mgr-unassigned-icon {
+  color: var(--mgr-gold);
+  margin-bottom: 20px;
+}
+
+.mgr-unassigned-gate h2 {
+  font-family: var(--mgr-font-serif, serif);
+  font-size: 24px;
+  margin-bottom: 12px;
+  color: var(--mgr-text);
+}
+
+.mgr-unassigned-gate p {
+  font-size: 14.5px;
+  color: var(--mgr-text-muted);
+  line-height: 1.6;
+  margin-bottom: 8px;
+}
+
+.mgr-unassigned-sub {
+  font-size: 13px !important;
+  color: var(--mgr-text-subtle) !important;
+  margin-bottom: 24px !important;
+}
+
+.mgr-unassigned-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
 }
 
 /* ── Responsive Adaptations ───────────────────────────────────────────── */

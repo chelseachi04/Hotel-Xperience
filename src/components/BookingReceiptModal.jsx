@@ -70,7 +70,7 @@ export default function BookingReceiptModal() {
           {/* Slip Header */}
           <div className="receipt-slip__header">
             <div className="receipt-slip__brand">
-              <span className="receipt-brand-logo">lodgekeys.</span>
+              <span className="receipt-brand-logo">HOTEL XPERIENCE</span>
               <span className="receipt-hotel-sub">Abraka Stays &amp; Verified Hospitality</span>
             </div>
             <div className="receipt-slip__ref-box">

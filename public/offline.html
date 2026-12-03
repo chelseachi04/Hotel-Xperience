@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#244638" />
+    <title>Offline — HOTEL XPERIENCE</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32x32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      :root {
+        --bg: #f8f7f1;
+        --bg-card: #ffffff;
+        --forest: #244638;
+        --forest-hover: #2d5745;
+        --charcoal: #292c26;
+        --muted: #6b6b60;
+        --gold: #b8a46a;
+        --border: #e2e0d4;
+      }
+
+      html,
+      body {
+        min-height: 100%;
+        background-color: var(--bg);
+        color: var(--charcoal);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: calc(24px + env(safe-area-inset-top, 0px)) 20px calc(24px + env(safe-area-inset-bottom, 0px));
+      }
+
+      .offline-card {
+        width: 100%;
+        max-width: 440px;
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 36px 28px;
+        text-align: center;
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
+      }
+
+      .offline-logo {
+        width: 72px;
+        height: 72px;
+        border-radius: 16px;
+        margin: 0 auto 20px;
+        display: block;
+        border: 1px solid rgba(184, 164, 106, 0.45);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+      }
+
+      .offline-eyebrow {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 2.2px;
+        text-transform: uppercase;
+        color: var(--gold);
+        margin-bottom: 10px;
+      }
+
+      .offline-title {
+        font-family: Georgia, 'Times New Roman', serif;
+        font-size: 28px;
+        font-weight: 500;
+        line-height: 1.2;
+        color: var(--charcoal);
+        margin-bottom: 12px;
+      }
+
+      .offline-desc {
+        font-size: 14.5px;
+        line-height: 1.6;
+        color: var(--muted);
+        margin-bottom: 24px;
+      }
+
+      .offline-status {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 14px;
+        border-radius: 9999px;
+        background: #f0efe7;
+        border: 1px solid var(--border);
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--muted);
+        margin-bottom: 24px;
+      }
+
+      .offline-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background-color: #d97706;
+      }
+
+      .offline-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .offline-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 46px;
+        padding: 12px 24px;
+        border-radius: 9999px;
+        border: none;
+        background-color: var(--forest);
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.2s ease;
+      }
+
+      .offline-btn:hover {
+        background-color: var(--forest-hover);
+      }
+
+      .offline-btn--secondary {
+        background-color: transparent;
+        color: var(--charcoal);
+        border: 1px solid var(--border);
+        text-decoration: none;
+      }
+
+      .offline-btn--secondary:hover {
+        background-color: var(--bg);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="offline-card" role="main">
+      <img
+        src="/icons/icon-192x192.png"
+        alt="HOTEL XPERIENCE"
+        class="offline-logo"
+        width="72"
+        height="72"
+      />
+      <p class="offline-eyebrow">HOTEL XPERIENCE · ABRAKA</p>
+      <h1 class="offline-title">You are currently offline</h1>
+      <p class="offline-desc">
+        Live hotel availability, room bookings, and account details require an active internet connection.
+        Reconnect to continue your stay search.
+      </p>
+      <div class="offline-status" id="connection-status">
+        <span class="offline-dot" id="status-dot"></span>
+        <span id="status-text">Waiting for network connection</span>
+      </div>
+      <div class="offline-actions">
+        <button type="button" class="offline-btn" id="retry-btn">Try Again</button>
+        <a href="/" class="offline-btn offline-btn--secondary">Return to Home</a>
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        var retryBtn = document.getElementById('retry-btn');
+        var statusText = document.getElementById('status-text');
+        var statusDot = document.getElementById('status-dot');
+
+        function handleOnline() {
+          statusText.textContent = 'Connection restored — reloading...';
+          statusDot.style.backgroundColor = '#16a34a';
+          window.location.reload();
+        }
+
+        retryBtn.addEventListener('click', function () {
+          if (navigator.onLine) {
+            handleOnline();
+          } else {
+            statusText.textContent = 'Still offline — please check your Wi-Fi or mobile data';
+          }
+        });
+
+        window.addEventListener('online', handleOnline);
+      })();
+    </script>
+  </body>
+</html>

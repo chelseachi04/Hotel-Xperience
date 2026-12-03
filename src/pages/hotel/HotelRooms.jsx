@@ -141,7 +141,7 @@ export default function HotelRooms() {
           <div>
             <h4>Direct Desk Reservation</h4>
             <p>
-              When you submit a reservation through Lodgekeys, your room request is placed on hold directly with {hotel.name}’s desk. No upfront booking fees are charged online.
+              When you submit a reservation through HOTEL XPERIENCE, your room request is placed on hold directly with {hotel.name}’s desk. No upfront booking fees are charged online.
             </p>
           </div>
         </div>

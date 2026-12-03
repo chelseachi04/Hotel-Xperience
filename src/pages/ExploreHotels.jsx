@@ -810,7 +810,7 @@ export default function ExploreHotels() {
                 <div className="hotel-modal__policy-item">
                   <ShieldCheck size={16} />
                   <div>
-                    <strong>Lodgekeys Local Guarantee</strong>
+                    <strong>HOTEL XPERIENCE Local Guarantee</strong>
                     <p>Verified photography, direct local front-desk contact, no hidden platform surcharges.</p>
                   </div>
                 </div>
