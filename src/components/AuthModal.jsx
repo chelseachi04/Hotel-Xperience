@@ -119,7 +119,7 @@ export default function AuthModal() {
     setSuggestedType(null);
 
     const cleanEmail = email.trim();
-    const cleanPassword = password.trim();
+    const rawPassword = password;
 
     if (authMode === 'signup') {
       if (!fullName.trim()) { setErrorMsg('Please enter your full name'); return; }
@@ -131,11 +131,11 @@ export default function AuthModal() {
         setErrorMsg('Please enter a valid email address'); 
         return; 
       }
-      if (!cleanPassword || cleanPassword.length < 6) { 
+      if (!rawPassword || rawPassword.length < 6) { 
         setErrorMsg('Password must be at least 6 characters long'); 
         return; 
       }
-      if (cleanPassword !== confirmPassword.trim()) { 
+      if (rawPassword !== confirmPassword) { 
         setErrorMsg('Passwords do not match'); 
         return; 
       }
@@ -144,7 +144,7 @@ export default function AuthModal() {
         setErrorMsg('Please enter a valid email address'); 
         return; 
       }
-      if (!cleanPassword) { 
+      if (!rawPassword) { 
         setErrorMsg('Please enter your password'); 
         return; 
       }
@@ -153,7 +153,7 @@ export default function AuthModal() {
     setIsLoading(true);
     try {
       if (authMode === 'signin') {
-        const result = await signIn(cleanEmail, cleanPassword, accountType);
+        const result = await signIn(cleanEmail, rawPassword, accountType);
 
         if (!result.success) {
           if (result.isPendingApproval) {
@@ -186,7 +186,7 @@ export default function AuthModal() {
           hotelName,
           phone,
           email: cleanEmail,
-          password: cleanPassword,
+          password: rawPassword,
           accountType,
         });
 

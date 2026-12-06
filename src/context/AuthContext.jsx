@@ -1,6 +1,11 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
 import { ACCOUNT_LIFECYCLE_EDGE_FN_DEPLOYED } from '../services/userService';
+import {
+  parseRecoveryUrlState,
+  getPasswordRecoveryRedirectUrl,
+  validateNewPasswordInput,
+} from '../utils/authRecovery';
 
 const AuthContext = createContext(null);
 
@@ -381,6 +386,17 @@ export function AuthProvider({ children }) {
   const [selectedAccountType, setSelectedAccountType] = useState('customer');
   const [isLoadingSession, setIsLoadingSession] = useState(true);
   const [sessionError, setSessionError] = useState(null);
+  const [initialUrlRecovery] = useState(() =>
+    typeof window !== 'undefined'
+      ? parseRecoveryUrlState(window.location.search, window.location.hash)
+      : { hasRecoveryToken: false, recoveryError: null }
+  );
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(
+    () => Boolean(initialUrlRecovery.hasRecoveryToken && !initialUrlRecovery.recoveryError)
+  );
+  const [recoveryUrlError, setRecoveryUrlError] = useState(
+    () => initialUrlRecovery.recoveryError || null
+  );
 
   const [guestSavedHotels, setGuestSavedHotels] = useState(() => getLocalSavedHotels());
   const [currentUser, setCurrentUser] = useState(null);
@@ -432,10 +448,14 @@ export function AuthProvider({ children }) {
                 if (profile?.accountStatus && profile.accountStatus !== 'active') {
                   await supabase.auth.signOut();
                   setCurrentUser(null);
+                  setIsPasswordRecovery(false);
                   setSessionError(formatAccountStatusError(profile));
                 } else {
                   setCurrentUser(profile);
                   setSessionError(null);
+                  if (initialUrlRecovery.hasRecoveryToken && !initialUrlRecovery.recoveryError) {
+                    setIsPasswordRecovery(true);
+                  }
                 }
               }
             } catch (profErr) {
@@ -444,6 +464,15 @@ export function AuthProvider({ children }) {
                 setSessionError(profErr.message || 'Failed to load user permissions from database.');
               }
             }
+          } else if (isMounted && initialUrlRecovery.hasRecoveryToken && !initialUrlRecovery.recoveryError) {
+            // Recovery hash was present on mount, but Supabase did not establish a session (expired/reused/invalid)
+            setIsPasswordRecovery(false);
+            setRecoveryUrlError({
+              code: 'invalid_recovery_session',
+              isExpired: true,
+              message:
+                'This password recovery link is invalid or has expired. Please request a new recovery email.',
+            });
           }
         }
       } catch (err) {
@@ -461,7 +490,35 @@ export function AuthProvider({ children }) {
       const { data } = supabase.auth.onAuthStateChange(async (event, session) => {
         if (!isMounted) return;
 
-        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        if (event === 'PASSWORD_RECOVERY') {
+          setRecoveryUrlError(null);
+          setIsPasswordRecovery(true);
+          if (session?.user) {
+            try {
+              const profile = await fetchUserProfileAndHotel(session.user);
+              if (isMounted) {
+                if (profile?.accountStatus && profile.accountStatus !== 'active') {
+                  await supabase.auth.signOut();
+                  setCurrentUser(null);
+                  setIsPasswordRecovery(false);
+                  setRecoveryUrlError({
+                    code: 'account_inactive',
+                    isExpired: false,
+                    message: formatAccountStatusError(profile),
+                  });
+                } else {
+                  setCurrentUser(profile);
+                  setSessionError(null);
+                }
+              }
+            } catch (profErr) {
+              console.error('Recovery profile verification error:', profErr);
+              if (isMounted) {
+                setSessionError(profErr.message || 'Failed to verify user recovery session.');
+              }
+            }
+          }
+        } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
           if (session?.user) {
             try {
               const profile = await fetchUserProfileAndHotel(session.user);
@@ -486,6 +543,7 @@ export function AuthProvider({ children }) {
           if (isMounted) {
             setCurrentUser(null);
             setSessionError(null);
+            setIsPasswordRecovery(false);
           }
         }
       });
@@ -496,7 +554,7 @@ export function AuthProvider({ children }) {
       isMounted = false;
       authListener?.unsubscribe();
     };
-  }, []);
+  }, [initialUrlRecovery]);
 
   const openAuth = useCallback((mode = 'signin', type = 'customer') => {
     setAuthMode(mode);
@@ -510,13 +568,13 @@ export function AuthProvider({ children }) {
     setIsAuthOpen(false);
   }, []);
 
-  // 2. Real Supabase Sign In With Password
+  // 2. Real Supabase Sign In With Password (do not trim password characters)
   const signIn = useCallback(async (email, password, expectedAccountType = 'customer') => {
     const cleanEmail = (email || '').trim().toLowerCase();
-    const cleanPassword = (password || '').trim();
+    const rawPassword = typeof password === 'string' ? password : '';
 
     if (!cleanEmail) return { success: false, error: 'Email address is required.' };
-    if (!cleanPassword) return { success: false, error: 'Password is required.' };
+    if (!rawPassword) return { success: false, error: 'Password is required.' };
 
     if (!isSupabaseConfigured) {
       return {
@@ -528,7 +586,7 @@ export function AuthProvider({ children }) {
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
         email: cleanEmail,
-        password: cleanPassword,
+        password: rawPassword,
       });
 
       if (error) {
@@ -853,10 +911,72 @@ export function AuthProvider({ children }) {
     }
 
     try {
+      const redirectTo = getPasswordRecoveryRedirectUrl(
+        typeof window !== 'undefined' ? window.location.origin : ''
+      );
       const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-        redirectTo: `${window.location.origin}/`,
+        redirectTo,
       });
       if (error) return { success: false, error: formatAuthError(error) };
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: formatAuthError(err) };
+    }
+  }, []);
+
+  const clearRecoveryError = useCallback(() => {
+    setRecoveryUrlError(null);
+  }, []);
+
+  // 5b. Complete Password Recovery using active Supabase PASSWORD_RECOVERY session
+  const completePasswordRecovery = useCallback(async (newPassword, confirmPassword) => {
+    const validation = validateNewPasswordInput(newPassword, confirmPassword);
+    if (!validation.valid) {
+      return { success: false, error: validation.error };
+    }
+
+    if (!isSupabaseConfigured) {
+      return {
+        success: false,
+        error: 'Supabase authentication is not configured.',
+      };
+    }
+
+    try {
+      const { data: { session }, error: sessErr } = await supabase.auth.getSession();
+      if (sessErr || !session?.user) {
+        const expiredMsg =
+          'Your password recovery session is missing or has expired. Please request a new recovery email.';
+        setIsPasswordRecovery(false);
+        setRecoveryUrlError({
+          code: 'session_missing',
+          isExpired: true,
+          message: expiredMsg,
+        });
+        return { success: false, sessionExpired: true, error: expiredMsg };
+      }
+
+      const { data, error } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+
+      if (error) {
+        return { success: false, error: formatAuthError(error) };
+      }
+      if (!data?.user) {
+        return {
+          success: false,
+          error: 'Password update was not confirmed by Supabase. Please request a new recovery link.',
+        };
+      }
+
+      setIsPasswordRecovery(false);
+      setRecoveryUrlError(null);
+      try {
+        await supabase.auth.signOut();
+      } catch {}
+      setCurrentUser(null);
+
       return { success: true };
     } catch (err) {
       return { success: false, error: formatAuthError(err) };
@@ -1120,6 +1240,8 @@ export function AuthProvider({ children }) {
       setSelectedAccountType,
       isLoadingSession,
       sessionError,
+      isPasswordRecovery,
+      recoveryUrlError,
       retrySession,
       openAuth,
       closeAuth,
@@ -1128,6 +1250,8 @@ export function AuthProvider({ children }) {
       register,
       signOut,
       resetPassword,
+      completePasswordRecovery,
+      clearRecoveryError,
       updateProfile,
       updatePassword,
       refreshUser,
@@ -1148,6 +1272,8 @@ export function AuthProvider({ children }) {
       selectedAccountType,
       isLoadingSession,
       sessionError,
+      isPasswordRecovery,
+      recoveryUrlError,
       retrySession,
       openAuth,
       closeAuth,
@@ -1155,6 +1281,8 @@ export function AuthProvider({ children }) {
       register,
       signOut,
       resetPassword,
+      completePasswordRecovery,
+      clearRecoveryError,
       updateProfile,
       updatePassword,
       refreshUser,

@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useParams, useSearchParams } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { NotificationProvider } from './context/NotificationContext';
@@ -26,6 +26,7 @@ import HotelRooms from './pages/hotel/HotelRooms';
 import HotelGallery from './pages/hotel/HotelGallery';
 import HotelBookingWizard from './pages/hotel/HotelBookingWizard';
 import SignIn from './pages/SignIn';
+import ResetPassword from './pages/ResetPassword';
 import ErrorBoundary from './components/ErrorBoundary';
 
 function MainLayout() {
@@ -65,6 +66,20 @@ function OpenAuthHandler() {
   return null;
 }
 
+function RecoveryRedirectHandler() {
+  const { isPasswordRecovery, recoveryUrlError } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if ((isPasswordRecovery || recoveryUrlError) && location.pathname !== '/reset-password') {
+      navigate('/reset-password', { replace: true });
+    }
+  }, [isPasswordRecovery, recoveryUrlError, location.pathname, navigate]);
+
+  return null;
+}
+
 export default function App() {
   return (
     <ThemeProvider>
@@ -73,6 +88,7 @@ export default function App() {
           <NotificationProvider>
           <ScrollToTop />
           <OpenAuthHandler />
+          <RecoveryRedirectHandler />
           <AuthModal />
           <BookingReceiptModal />
           <OfflineBanner />
@@ -252,6 +268,7 @@ export default function App() {
             <Route path="/login" element={<Navigate to="/signin" replace />} />
             <Route path="/register" element={<SignIn defaultMode="signup" />} />
             <Route path="/signup" element={<Navigate to="/register" replace />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
 
             {/* Fallback routes */}
             <Route path="/auth/*" element={<Navigate to="/" replace />} />
