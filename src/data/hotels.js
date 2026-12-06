@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { hotelService } from '../services/hotelService.js';
+import { isSupabaseConfigured } from '../lib/supabaseClient.js';
 
 export const sampleHotels = [
   {
@@ -929,7 +930,10 @@ export function useHotel(slug, options) {
 
     if (slug) {
       hotelService.getHotelBySlugAsync(slug, options).then((live) => {
-        if (isMounted && live) {
+        if (!isMounted) return;
+        if (isSupabaseConfigured) {
+          setHotel(live || null);
+        } else if (live) {
           setHotel(live);
         }
       }).catch((err) => {
@@ -941,19 +945,24 @@ export function useHotel(slug, options) {
       if (!slug) return;
       if (!e.detail?.slug || e.detail.slug.toLowerCase() === slug.toLowerCase()) {
         hotelService.getHotelBySlugAsync(slug, options).then((live) => {
-          if (isMounted && live) {
+          if (!isMounted) return;
+          if (isSupabaseConfigured) {
+            setHotel(live || null);
+          } else if (live) {
             setHotel(live);
-          } else if (isMounted) {
+          } else {
             setHotel(getStoredHotelBySlug(slug, options));
           }
         }).catch(() => {
-          if (isMounted) setHotel(getStoredHotelBySlug(slug, options));
+          if (isMounted && !isSupabaseConfigured) {
+            setHotel(getStoredHotelBySlug(slug, options));
+          }
         });
       }
     };
 
     const handleStorage = (e) => {
-      if (e.key === OVERRIDES_STORAGE_KEY || e.key === MGR_SETTINGS_KEY) {
+      if (!isSupabaseConfigured && (e.key === OVERRIDES_STORAGE_KEY || e.key === MGR_SETTINGS_KEY)) {
         setHotel(getStoredHotelBySlug(slug, options));
       }
     };
@@ -979,7 +988,10 @@ export function useHotels() {
     let isMounted = true;
 
     hotelService.getHotelsAsync().then((liveHotels) => {
-      if (isMounted && liveHotels && liveHotels.length > 0) {
+      if (!isMounted) return;
+      if (isSupabaseConfigured) {
+        setHotels(Array.isArray(liveHotels) ? liveHotels : []);
+      } else if (liveHotels && liveHotels.length > 0) {
         setHotels(liveHotels);
       }
     }).catch((err) => {
@@ -988,18 +1000,21 @@ export function useHotels() {
 
     const handleUpdate = () => {
       hotelService.getHotelsAsync().then((liveHotels) => {
-        if (isMounted && liveHotels && liveHotels.length > 0) {
+        if (!isMounted) return;
+        if (isSupabaseConfigured) {
+          setHotels(Array.isArray(liveHotels) ? liveHotels : []);
+        } else if (liveHotels && liveHotels.length > 0) {
           setHotels(liveHotels);
-        } else if (isMounted) {
+        } else {
           setHotels(getStoredHotels());
         }
       }).catch(() => {
-        if (isMounted) setHotels(getStoredHotels());
+        if (isMounted && !isSupabaseConfigured) setHotels(getStoredHotels());
       });
     };
 
     const handleStorage = (e) => {
-      if (e.key === OVERRIDES_STORAGE_KEY || e.key === MGR_SETTINGS_KEY) {
+      if (!isSupabaseConfigured && (e.key === OVERRIDES_STORAGE_KEY || e.key === MGR_SETTINGS_KEY)) {
         setHotels(getStoredHotels());
       }
     };

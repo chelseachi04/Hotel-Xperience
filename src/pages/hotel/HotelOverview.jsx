@@ -39,6 +39,7 @@ export default function HotelOverview() {
   const navigate = useNavigate();
   const { 
     hotel, 
+    canBookOnline = true,
     bookingState, 
     setBookingState, 
     selectedRoom, 
@@ -53,10 +54,29 @@ export default function HotelOverview() {
 
   const todayStr = useMemo(() => getHeroTodayStr(), []);
 
-  // Local booking form states
+  // Local booking form states (independent guest count and room count)
   const [arrival, setArrival] = useState(bookingState.arrival);
   const [departure, setDeparture] = useState(bookingState.departure);
-  const [guests, setGuests] = useState(bookingState.guests);
+  const [guestsCount, setGuestsCount] = useState(bookingState.guestsCount || 2);
+  const [roomsCount, setRoomsCount] = useState(bookingState.roomsCount || 1);
+
+  const maxSelectableRooms = useMemo(() => {
+    const activeRoom = selectedRoom || (hotel.rooms ? hotel.rooms[0] : null);
+    if (activeRoom && Number.isFinite(Number(activeRoom.physicalRoomsCount)) && Number(activeRoom.physicalRoomsCount) > 0) {
+      return Number(activeRoom.physicalRoomsCount);
+    }
+    const maxAcrossCategories = Math.max(
+      0,
+      ...((hotel.rooms || []).map((r) => Number(r.physicalRoomsCount) || 0))
+    );
+    if (maxAcrossCategories > 0) return maxAcrossCategories;
+    if (Number.isFinite(Number(hotel.roomsAvailable)) && Number(hotel.roomsAvailable) > 0) {
+      return Number(hotel.roomsAvailable);
+    }
+    return 1;
+  }, [hotel, selectedRoom]);
+
+  const effectiveRoomsCount = Math.min(Math.max(1, roomsCount), Math.max(1, maxSelectableRooms));
 
   const handleShare = () => {
     navigator.clipboard.writeText(window.location.href);
@@ -66,13 +86,14 @@ export default function HotelOverview() {
 
   const handleHeroBookingSubmit = (e) => {
     e.preventDefault();
-    setBookingState({ arrival, departure, guests });
+    setBookingState({ arrival, departure, guestsCount, roomsCount: effectiveRoomsCount });
     const chosenRoom = selectedRoom || (hotel.rooms ? hotel.rooms[0] : null);
     const params = new URLSearchParams();
     if (chosenRoom?.id) params.set('room', chosenRoom.id);
     if (arrival) params.set('arrival', arrival);
     if (departure) params.set('departure', departure);
-    if (guests) params.set('guests', guests);
+    params.set('guests', String(guestsCount));
+    params.set('rooms', String(effectiveRoomsCount));
     navigate(`/hotels/${hotel.slug}/book?${params.toString()}`);
   };
 
@@ -87,71 +108,113 @@ export default function HotelOverview() {
           {/* Integrated Booking Card Overlay */}
           <div className="hotel-hero__booking-card">
             <div className="hotel-hero__booking-accent" />
-            <h2 className="hotel-hero__booking-title">BOOK A ROOM ONLINE</h2>
+            {canBookOnline ? (
+              <>
+                <h2 className="hotel-hero__booking-title">BOOK A ROOM ONLINE</h2>
 
-            <form onSubmit={handleHeroBookingSubmit} className="hotel-hero__form">
-              <div className="hotel-hero__field">
-                <label className="hotel-hero__label">Arrival</label>
-                <div className="hotel-hero__input-wrap">
-                  <input
-                    type="date"
-                    className="hotel-hero__input"
-                    value={arrival}
-                    min={todayStr}
-                    onChange={(e) => {
-                      setArrival(e.target.value);
-                      if (departure && e.target.value >= departure) {
-                        const d = new Date(e.target.value);
-                        d.setDate(d.getDate() + 1);
-                        setDeparture(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`);
-                      }
-                    }}
-                    required
-                  />
-                  <Calendar size={18} className="hotel-hero__icon" />
+                <form onSubmit={handleHeroBookingSubmit} className="hotel-hero__form">
+                  <div className="hotel-hero__field">
+                    <label className="hotel-hero__label">Arrival</label>
+                    <div className="hotel-hero__input-wrap">
+                      <input
+                        type="date"
+                        className="hotel-hero__input"
+                        value={arrival}
+                        min={todayStr}
+                        onChange={(e) => {
+                          setArrival(e.target.value);
+                          if (departure && e.target.value >= departure) {
+                            const d = new Date(e.target.value);
+                            d.setDate(d.getDate() + 1);
+                            setDeparture(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`);
+                          }
+                        }}
+                        required
+                      />
+                      <Calendar size={18} className="hotel-hero__icon" />
+                    </div>
+                  </div>
+
+                  <div className="hotel-hero__field">
+                    <label className="hotel-hero__label">Departure</label>
+                    <div className="hotel-hero__input-wrap">
+                      <input
+                        type="date"
+                        className="hotel-hero__input"
+                        value={departure}
+                        min={arrival ? (() => {
+                          const d = new Date(arrival);
+                          d.setDate(d.getDate() + 1);
+                          return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+                        })() : todayStr}
+                        onChange={(e) => setDeparture(e.target.value)}
+                        required
+                      />
+                      <Calendar size={18} className="hotel-hero__icon" />
+                    </div>
+                  </div>
+
+                  <div className="hotel-hero__split">
+                    <div className="hotel-hero__field">
+                      <label className="hotel-hero__label">Guests</label>
+                      <div className="hotel-hero__input-wrap">
+                        <select
+                          className="hotel-hero__select"
+                          value={guestsCount}
+                          onChange={(e) => setGuestsCount(Number(e.target.value))}
+                        >
+                          {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                            <option key={n} value={n}>
+                              {n} {n === 1 ? 'Guest' : 'Guests'}
+                            </option>
+                          ))}
+                        </select>
+                        <User size={18} className="hotel-hero__icon" />
+                      </div>
+                    </div>
+
+                    <div className="hotel-hero__field">
+                      <label className="hotel-hero__label">Rooms</label>
+                      <div className="hotel-hero__input-wrap">
+                        <select
+                          className="hotel-hero__select"
+                          value={effectiveRoomsCount}
+                          onChange={(e) => setRoomsCount(Number(e.target.value))}
+                        >
+                          {Array.from({ length: Math.max(1, maxSelectableRooms) }, (_, idx) => idx + 1).map((n) => (
+                            <option key={n} value={n}>
+                              {n} {n === 1 ? 'Room' : 'Rooms'}
+                            </option>
+                          ))}
+                        </select>
+                        <User size={18} className="hotel-hero__icon" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <button type="submit" className="hotel-hero__submit-btn">
+                    Book Now
+                  </button>
+                </form>
+              </>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '4px 0' }}>
+                <h2 className="hotel-hero__booking-title" style={{ marginBottom: 0 }}>
+                  ONLINE BOOKING NOT YET AVAILABLE
+                </h2>
+                <p style={{ fontSize: '13.5px', lineHeight: 1.55, margin: 0, opacity: 0.9 }}>
+                  {hotel.name} is listed in our directory while its room categories and live inventory are being finalized.
+                </p>
+                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '4px' }}>
+                  <button type="button" className="hotel-hero__submit-btn" onClick={handleOpenContact}>
+                    Contact Property Desk
+                  </button>
+                  <Link to="/explore" className="btn btn-outline" style={{ background: 'rgba(255,255,255,0.92)' }}>
+                    Explore Bookable Stays
+                  </Link>
                 </div>
               </div>
-
-              <div className="hotel-hero__field">
-                <label className="hotel-hero__label">Departure</label>
-                <div className="hotel-hero__input-wrap">
-                  <input
-                    type="date"
-                    className="hotel-hero__input"
-                    value={departure}
-                    min={arrival ? (() => {
-                      const d = new Date(arrival);
-                      d.setDate(d.getDate() + 1);
-                      return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-                    })() : todayStr}
-                    onChange={(e) => setDeparture(e.target.value)}
-                    required
-                  />
-                  <Calendar size={18} className="hotel-hero__icon" />
-                </div>
-              </div>
-
-              <div className="hotel-hero__field">
-                <label className="hotel-hero__label">Guests & Room</label>
-                <div className="hotel-hero__input-wrap">
-                  <select
-                    className="hotel-hero__select"
-                    value={guests}
-                    onChange={(e) => setGuests(e.target.value)}
-                  >
-                    <option value="1 Guest, 1 Room">1 Guest, 1 Room</option>
-                    <option value="2 Guests, 1 Room">2 Guests, 1 Room</option>
-                    <option value="3 Guests, 2 Rooms">3 Guests, 2 Rooms</option>
-                    <option value="4+ Guests, Suite">4+ Guests, Suite</option>
-                  </select>
-                  <User size={18} className="hotel-hero__icon" />
-                </div>
-              </div>
-
-              <button type="submit" className="hotel-hero__submit-btn">
-                Book Now
-              </button>
-            </form>
+            )}
           </div>
         </div>
       </section>
@@ -272,13 +335,22 @@ export default function HotelOverview() {
               <span className="eyebrow">MADE FOR SLEEP, COMFORT &amp; REST</span>
               <div className="hotel-rooms-header">
                 <h2 className="section-heading">Rooms &amp; suites</h2>
-                <Link to={`/hotels/${hotel.slug}/rooms`} className="rooms-view-all-link">
-                  View all rooms ({hotel.rooms?.length || 3}) &rarr;
-                </Link>
+                {canBookOnline && (
+                  <Link to={`/hotels/${hotel.slug}/rooms`} className="rooms-view-all-link">
+                    View all rooms ({hotel.rooms?.length || 0}) &rarr;
+                  </Link>
+                )}
               </div>
 
+              {!canBookOnline || !hotel.rooms || hotel.rooms.length === 0 ? (
+                <div className="hotel-notice-banner" style={{ marginTop: '12px' }}>
+                  <p>
+                    <strong>Online booking not yet available</strong> · {hotel.name} has not yet published verified room categories and live room inventory for online reservation.
+                  </p>
+                </div>
+              ) : (
               <div className="hotel-rooms-list">
-                {hotel.rooms?.map((rm) => (
+                {hotel.rooms.map((rm) => (
                   <article key={rm.id} className="hotel-room-card">
                     <div className="hotel-room-card__img-wrap">
                       <img src={rm.image} alt={rm.name} className="hotel-room-card__img" />
@@ -310,6 +382,7 @@ export default function HotelOverview() {
                   </article>
                 ))}
               </div>
+              )}
             </section>
 
             {/* The Little Extras (Amenities Grid) */}
@@ -436,54 +509,86 @@ export default function HotelOverview() {
           <aside className="hotel-sidebar-col">
             <div className="hotel-sticky-card">
               <span className="eyebrow" style={{ color: 'var(--color-muted)' }}>STAY IN ABRAKA</span>
-              <h3 className="sidebar-card-title">A room for your plans.</h3>
+              <h3 className="sidebar-card-title">
+                {canBookOnline ? 'A room for your plans.' : 'Online booking coming soon.'}
+              </h3>
 
-              <div className="sidebar-pricing">
-                <span className="sidebar-price-label">Rate from</span>
-                <div className="sidebar-price-row">
-                  <strong className="sidebar-price">{currentRate}</strong>
-                  <span className="sidebar-unit">/ night</span>
-                </div>
-              </div>
+              {canBookOnline ? (
+                <>
+                  <div className="sidebar-pricing">
+                    <span className="sidebar-price-label">{selectedRoom ? 'Rate from' : (hotel.priceLabel || 'Rate from')}</span>
+                    <div className="sidebar-price-row">
+                      <strong className="sidebar-price">{currentRate}</strong>
+                      {(selectedRoom || hotel.priceNumeric !== null) && (
+                        <span className="sidebar-unit">/ night</span>
+                      )}
+                    </div>
+                  </div>
 
-              {/* Dates & Guests selector preview */}
-              <div className="sidebar-dates-box">
-                <div className="sidebar-date-item">
-                  <span className="sidebar-date-label">Arrival</span>
-                  <strong>{arrival || 'Select date'}</strong>
-                </div>
-                <div className="sidebar-date-divider" />
-                <div className="sidebar-date-item">
-                  <span className="sidebar-date-label">Departure</span>
-                  <strong>{departure || 'Select date'}</strong>
-                </div>
-              </div>
+                  {/* Dates & Guests selector preview */}
+                  <div className="sidebar-dates-box">
+                    <div className="sidebar-date-item">
+                      <span className="sidebar-date-label">Arrival</span>
+                      <strong>{arrival || 'Select date'}</strong>
+                    </div>
+                    <div className="sidebar-date-divider" />
+                    <div className="sidebar-date-item">
+                      <span className="sidebar-date-label">Departure</span>
+                      <strong>{departure || 'Select date'}</strong>
+                    </div>
+                  </div>
 
-              <div className="sidebar-guests-box">
-                <span className="sidebar-date-label">Guests</span>
-                <strong>{guests}</strong>
-              </div>
+                  <div className="sidebar-guests-box">
+                    <span className="sidebar-date-label">Guests &amp; Rooms</span>
+                    <strong>
+                      {guestsCount} {guestsCount === 1 ? 'Guest' : 'Guests'} · {effectiveRoomsCount}{' '}
+                      {effectiveRoomsCount === 1 ? 'Room' : 'Rooms'}
+                    </strong>
+                  </div>
 
-              {selectedRoom && (
-                <div className="sidebar-room-selected">
-                  <span>Selected:</span>
-                  <strong>{selectedRoom.name}</strong>
-                </div>
+                  {selectedRoom && (
+                    <div className="sidebar-room-selected">
+                      <span>Selected:</span>
+                      <strong>{selectedRoom.name}</strong>
+                    </div>
+                  )}
+
+                  <button 
+                    type="button" 
+                    className="btn btn-primary sidebar-booking-btn"
+                    onClick={() => handleOpenBooking(selectedRoom)}
+                  >
+                    Explore booking
+                    <ArrowRight size={14} />
+                  </button>
+
+                  <div className="sidebar-assurance">
+                    <ShieldCheck size={14} />
+                    <span>No reservation fees or upfront payment</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p style={{ fontSize: '13.5px', lineHeight: 1.6, color: 'var(--color-warm-gray)', margin: '10px 0 18px' }}>
+                    Online booking is not yet available for {hotel.name}. Verified room categories and inventory have not been published yet.
+                  </p>
+                  <button 
+                    type="button" 
+                    className="btn btn-primary sidebar-booking-btn"
+                    onClick={handleOpenContact}
+                  >
+                    Contact Property Desk
+                    <ArrowRight size={14} />
+                  </button>
+                  <Link
+                    to="/explore"
+                    className="btn btn-outline"
+                    style={{ width: '100%', justifyContent: 'center', marginTop: '10px' }}
+                  >
+                    Explore Available Hotels
+                  </Link>
+                </>
               )}
-
-              <button 
-                type="button" 
-                className="btn btn-primary sidebar-booking-btn"
-                onClick={() => handleOpenBooking(selectedRoom)}
-              >
-                Explore booking
-                <ArrowRight size={14} />
-              </button>
-
-              <div className="sidebar-assurance">
-                <ShieldCheck size={14} />
-                <span>No reservation fees or upfront payment</span>
-              </div>
             </div>
           </aside>
         </div>

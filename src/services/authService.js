@@ -38,4 +38,17 @@ export const authService = {
       user: session?.user || null,
     };
   },
+
+  /**
+   * Reserved helper for future Google OAuth sign-in once configured in Supabase Auth.
+   */
+  async signInWithGoogle(redirectTo = typeof window !== 'undefined' ? window.location.origin : '/') {
+    if (!isSupabaseConfigured) {
+      return { data: null, error: new Error('Supabase authentication is not configured.') };
+    }
+    return supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo },
+    });
+  },
 };

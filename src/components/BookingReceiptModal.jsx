@@ -92,7 +92,9 @@ export default function BookingReceiptModal() {
               </p>
             </div>
             <div className="property-room-assigned">
-              <span className="room-assigned-label">Allocated Room</span>
+              <span className="room-assigned-label">
+                Allocated {(activeReceipt.dates?.roomsCount > 1 || (activeReceipt.allocatedRoomNumbers?.length || 0) > 1) ? 'Rooms' : 'Room'}
+              </span>
               <strong className="room-assigned-number">{activeReceipt.roomNumber}</strong>
             </div>
           </div>
@@ -117,7 +119,11 @@ export default function BookingReceiptModal() {
               </div>
               <div className="receipt-info-row">
                 <span className="info-label">Duration</span>
-                <span>{activeReceipt.dates?.nights || 1} Night(s) · {activeReceipt.dates?.guests}</span>
+                <span>
+                  {activeReceipt.dates?.nights || 1} Night(s)
+                  {activeReceipt.dates?.roomsCount > 1 ? ` · ${activeReceipt.dates.roomsCount} Rooms` : ''}
+                  {activeReceipt.dates?.guests ? ` · ${typeof activeReceipt.dates.guests === 'number' ? `${activeReceipt.dates.guests} Guest${activeReceipt.dates.guests > 1 ? 's' : ''}` : activeReceipt.dates.guests}` : ''}
+                </span>
               </div>
             </div>
 
@@ -172,6 +178,7 @@ export default function BookingReceiptModal() {
               <span>Room Category ({activeReceipt.roomName || 'Selected Room'})</span>
               <span>
                 ₦{((activeReceipt.roomPriceNumeric || 0)).toLocaleString()} × {activeReceipt.dates?.nights || 1} night(s)
+                {activeReceipt.dates?.roomsCount > 1 ? ` × ${activeReceipt.dates.roomsCount} rooms` : ''}
               </span>
             </div>
             {activeReceipt.addOnsTotal > 0 && (

@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useParams, Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
-import { getHotelBySlug, useHotel } from '../../data/hotels';
+import { useHotel } from '../../data/hotels';
+import { isSupabaseConfigured } from '../../lib/supabaseClient';
 import HotelNavbar from '../../components/hotel/HotelNavbar';
 import HotelContactModal from '../../components/hotel/HotelContactModal';
 import Footer from '../../components/Footer';
@@ -19,7 +20,8 @@ export default function HotelLayout() {
   const [bookingState, setBookingState] = useState({
     arrival: '',
     departure: '',
-    guests: '2 Guests, 1 Room',
+    guestsCount: 2,
+    roomsCount: 1,
   });
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [isContactOpen, setIsContactOpen] = useState(false);
@@ -54,9 +56,21 @@ export default function HotelLayout() {
     );
   }
 
+  const canBookOnline =
+    !hotel.isDelisted &&
+    (!isSupabaseConfigured || hotel.inventorySource === 'supabase') &&
+    hotel.hasBookableInventory !== false &&
+    Array.isArray(hotel.rooms) &&
+    hotel.rooms.length > 0 &&
+    (!isSupabaseConfigured || (hotel.roomsAvailable ?? 0) > 0);
+
   const handleOpenBooking = (room = null) => {
     if (hotel.isDelisted) {
       alert('Bookings are currently paused for this property by the manager.');
+      return;
+    }
+    if (!canBookOnline) {
+      alert('Online booking is not yet available for this property.');
       return;
     }
     if (room) {
@@ -66,7 +80,8 @@ export default function HotelLayout() {
     if (room?.id) params.set('room', room.id);
     if (bookingState.arrival) params.set('arrival', bookingState.arrival);
     if (bookingState.departure) params.set('departure', bookingState.departure);
-    if (bookingState.guests) params.set('guests', bookingState.guests);
+    if (bookingState.guestsCount) params.set('guests', String(bookingState.guestsCount));
+    if (bookingState.roomsCount) params.set('rooms', String(bookingState.roomsCount));
 
     const query = params.toString();
     navigate(`/hotels/${slug}/book${query ? `?${query}` : ''}`);
@@ -108,18 +123,20 @@ export default function HotelLayout() {
 
       <HotelNavbar
         hotel={hotel}
+        canBookOnline={canBookOnline}
         onOpenContact={handleOpenContact}
         onOpenBooking={() => handleOpenBooking(selectedRoom)}
       />
 
       <main
         className={`hotel-microsite__main ${
-          isOverviewOrRooms && !hotel.isDelisted ? 'hotel-microsite__main--with-sticky-bar' : ''
+          isOverviewOrRooms && canBookOnline ? 'hotel-microsite__main--with-sticky-bar' : ''
         }`}
       >
         <Outlet
           context={{
             hotel,
+            canBookOnline,
             bookingState,
             setBookingState,
             selectedRoom,
@@ -131,12 +148,12 @@ export default function HotelLayout() {
       </main>
 
       {/* Mobile Sticky Bottom Action Bar */}
-      {isOverviewOrRooms && !hotel.isDelisted && (
+      {isOverviewOrRooms && canBookOnline && (
         <aside className="hotel-sticky-bottom-bar" aria-label="Mobile booking action bar">
           <div className="hotel-sticky-bottom-bar__price-info">
             <span className="hotel-sticky-bottom-bar__rate-label">Base Rate</span>
             <div className="hotel-sticky-bottom-bar__rate">
-              {displayRate} <span>/ night</span>
+              {displayRate} {(selectedRoom || hotel.priceNumeric !== null) && <span>/ night</span>}
             </div>
           </div>
           <button

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { sampleHotels, useHotels } from '../data/hotels';
 import { useAuth } from '../context/AuthContext';
+import { isSupabaseConfigured } from '../lib/supabaseClient';
 import { getDefaultStayDates, getRelativeDateStr, getNextDayStr } from '../utils/dateUtils';
 import './ExploreHotels.css';
 
@@ -66,7 +67,8 @@ export default function ExploreHotels() {
   const [sortBy, setSortBy] = useState('recommended');
   const todayStr = useMemo(() => getRelativeDateStr(0), []);
   const [dates, setDates] = useState(() => getDefaultStayDates(1, 2));
-  const [guests, setGuests] = useState('2 Guests, 1 Room');
+  const [guestsCount, setGuestsCount] = useState(2);
+  const [roomsCount, setRoomsCount] = useState(1);
   
   const { isFavorite, toggleFavorite } = useAuth();
 
@@ -75,7 +77,6 @@ export default function ExploreHotels() {
   const [showDatesModal, setShowDatesModal] = useState(false);
   const [showFiltersModal, setShowFiltersModal] = useState(false);
   const [showPriceSlider, setShowPriceSlider] = useState(false);
-  const [bookingSuccess, setBookingSuccess] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 6;
@@ -253,12 +254,12 @@ export default function ExploreHotels() {
         return false;
       }
 
-      // 4. Price Range Selectors & Min/Max Sliders
-      if (selectedPrice === 'under30' && hotel.priceNumeric >= 30000) return false;
-      if (selectedPrice === '30to45' && (hotel.priceNumeric < 30000 || hotel.priceNumeric > 45000)) return false;
-      if (selectedPrice === 'above45' && hotel.priceNumeric <= 45000) return false;
-      if (minPrice > 0 && hotel.priceNumeric < minPrice) return false;
-      if (maxPrice < 150000 && hotel.priceNumeric > maxPrice) return false;
+      // 4. Price Range Selectors & Min/Max Sliders (never coerce null rates to ₦0)
+      if (selectedPrice === 'under30' && (hotel.priceNumeric === null || hotel.priceNumeric >= 30000)) return false;
+      if (selectedPrice === '30to45' && (hotel.priceNumeric === null || hotel.priceNumeric < 30000 || hotel.priceNumeric > 45000)) return false;
+      if (selectedPrice === 'above45' && (hotel.priceNumeric === null || hotel.priceNumeric <= 45000)) return false;
+      if (minPrice > 0 && (hotel.priceNumeric === null || hotel.priceNumeric < minPrice)) return false;
+      if (maxPrice < 150000 && (hotel.priceNumeric === null || hotel.priceNumeric > maxPrice)) return false;
 
       // 5. Amenity Checkbox / Pill Toggles (reads default & manager custom amenities)
       if (selectedAmenities.length > 0) {
@@ -276,16 +277,16 @@ export default function ExploreHotels() {
       }
 
       // 6. Minimum Star Rating
-      if (minRating > 0 && hotel.rating < minRating) {
+      if (minRating > 0 && (!hotel.rating || hotel.rating < minRating)) {
         return false;
       }
 
       return true;
     }).sort((a, b) => {
-      if (sortBy === 'rating') return b.rating - a.rating;
-      if (sortBy === 'price-low') return a.priceNumeric - b.priceNumeric;
-      if (sortBy === 'price-high') return b.priceNumeric - a.priceNumeric;
-      return a.id - b.id; // recommended default
+      if (sortBy === 'rating') return (b.rating || 0) - (a.rating || 0);
+      if (sortBy === 'price-low') return (a.priceNumeric ?? Number.MAX_SAFE_INTEGER) - (b.priceNumeric ?? Number.MAX_SAFE_INTEGER);
+      if (sortBy === 'price-high') return (b.priceNumeric ?? -1) - (a.priceNumeric ?? -1);
+      return 0; // preserve authoritative catalog order
     });
   }, [hotelsList, searchQuery, selectedLocation, selectedCategory, selectedPrice, minPrice, maxPrice, selectedAmenities, minRating, sortBy]);
 
@@ -380,7 +381,9 @@ export default function ExploreHotels() {
               </span>
               <div className="explore-field__display">
                 <span>{dates.checkIn} → {dates.checkOut}</span>
-                <span className="explore-field__hint">{guests}</span>
+                <span className="explore-field__hint">
+                  {guestsCount} {guestsCount === 1 ? 'Guest' : 'Guests'} · {roomsCount} {roomsCount === 1 ? 'Room' : 'Rooms'}
+                </span>
               </div>
             </div>
 
@@ -656,8 +659,10 @@ export default function ExploreHotels() {
                       </span>
                       <div className="explore-card__rating">
                         <Star size={13} fill="#B8A46A" color="#B8A46A" />
-                        <span>{hotel.rating}</span>
-                        <span className="explore-card__reviews">({hotel.reviewsCount})</span>
+                        <span>{hotel.rating ? hotel.rating.toFixed(1) : 'New'}</span>
+                        {hotel.reviewsCount > 0 && (
+                          <span className="explore-card__reviews">({hotel.reviewsCount})</span>
+                        )}
                       </div>
                     </div>
 
@@ -682,8 +687,15 @@ export default function ExploreHotels() {
                         <span className="explore-card__price-label">{hotel.priceLabel}</span>
                         <div className="explore-card__price-row">
                           <strong className="explore-card__price">{hotel.price}</strong>
-                          <span className="explore-card__unit">/ night</span>
+                          {hotel.priceNumeric !== null && (
+                            <span className="explore-card__unit">/ night</span>
+                          )}
                         </div>
+                        {hotel.hasBookableInventory === false && (
+                          <span style={{ fontSize: '11px', color: '#b45309', fontWeight: 600 }}>
+                            Online booking coming soon
+                          </span>
+                        )}
                       </div>
 
                       <Link 
@@ -773,8 +785,12 @@ export default function ExploreHotels() {
                     <span className="hotel-modal__dot">·</span>
                     <div className="hotel-modal__rating">
                       <Star size={14} fill="#B8A46A" color="#B8A46A" />
-                      <strong>{selectedHotel.rating}</strong>
-                      <span>({selectedHotel.reviewsCount} verified reviews)</span>
+                      <strong>{selectedHotel.rating ? selectedHotel.rating.toFixed(1) : 'New'}</strong>
+                      <span>
+                        {selectedHotel.reviewsCount > 0
+                          ? `(${selectedHotel.reviewsCount} verified reviews)`
+                          : '(Verified listing)'}
+                      </span>
                     </div>
                   </div>
                   <h2 className="hotel-modal__title">{selectedHotel.name}</h2>
@@ -783,7 +799,9 @@ export default function ExploreHotels() {
                 <div className="hotel-modal__price-box">
                   <span className="hotel-modal__price-label">{selectedHotel.priceLabel}</span>
                   <div className="hotel-modal__price">{selectedHotel.price}</div>
-                  <span className="hotel-modal__per-night">per night (taxes included)</span>
+                  {selectedHotel.priceNumeric !== null && (
+                    <span className="hotel-modal__per-night">per night (taxes included)</span>
+                  )}
                 </div>
               </div>
 
@@ -818,21 +836,39 @@ export default function ExploreHotels() {
                 </div>
               </div>
 
-              {bookingSuccess ? (
-                <div className="hotel-modal__success">
-                  <Check size={20} />
-                  <span>Reservation inquiry initiated! Our local concierge has forwarded details to {selectedHotel.name}.</span>
+              {selectedHotel.hasBookableInventory === false || (isSupabaseConfigured && selectedHotel.inventorySource !== 'supabase') ? (
+                <div className="hotel-modal__actions" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '10px' }}>
+                  <p style={{ margin: 0, fontSize: '13.5px', color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', padding: '10px 14px', borderRadius: '8px' }}>
+                    Online booking is not yet available for {selectedHotel.name}. Room inventory has not been published yet.
+                  </p>
+                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                    <Link
+                      to={`/hotels/${selectedHotel.slug}`}
+                      className="btn btn-primary hotel-modal__book-btn"
+                      onClick={() => setSelectedHotel(null)}
+                    >
+                      View Hotel Details
+                      <ArrowRight size={14} />
+                    </Link>
+                    <button
+                      className="btn btn-outline"
+                      onClick={() => setSelectedHotel(null)}
+                    >
+                      Continue Browsing
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="hotel-modal__actions">
                   <button 
                     className="btn btn-primary hotel-modal__book-btn"
                     onClick={() => {
-                      setBookingSuccess(true);
-                      setTimeout(() => setBookingSuccess(false), 4500);
+                      const slug = selectedHotel.slug;
+                      setSelectedHotel(null);
+                      navigate(`/hotels/${slug}/book?guests=${guestsCount}&rooms=${roomsCount}${dates.checkIn ? `&arrival=${encodeURIComponent(dates.checkIn)}` : ''}${dates.checkOut ? `&departure=${encodeURIComponent(dates.checkOut)}` : ''}`);
                     }}
                   >
-                    Reserve This Stay
+                    Book Stay
                     <ArrowRight size={14} />
                   </button>
                   <button 
@@ -886,15 +922,30 @@ export default function ExploreHotels() {
 
               <div className="dates-guests-row">
                 <label>
-                  <span>Guests & Rooms</span>
-                  <select 
-                    value={guests}
-                    onChange={(e) => setGuests(e.target.value)}
+                  <span>Number of Guests</span>
+                  <select
+                    value={guestsCount}
+                    onChange={(e) => setGuestsCount(Number(e.target.value))}
                   >
-                    <option value="1 Guest, 1 Room">1 Guest, 1 Room</option>
-                    <option value="2 Guests, 1 Room">2 Guests, 1 Room</option>
-                    <option value="3 Guests, 2 Rooms">3 Guests, 2 Rooms</option>
-                    <option value="4+ Guests, Family Suite">4+ Guests, Family Suite</option>
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                      <option key={n} value={n}>
+                        {n} {n === 1 ? 'Guest' : 'Guests'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label>
+                  <span>Number of Rooms</span>
+                  <select
+                    value={roomsCount}
+                    onChange={(e) => setRoomsCount(Number(e.target.value))}
+                  >
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>
+                        {n} {n === 1 ? 'Room' : 'Rooms'}
+                      </option>
+                    ))}
                   </select>
                 </label>
               </div>

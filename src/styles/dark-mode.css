@@ -490,10 +490,24 @@
 }
 
 [data-theme='dark'] .dash-input,
-[data-theme='dark'] .dash-select {
+[data-theme='dark'] .dash-select,
+[data-theme='dark'] .dash-pref-item {
   background-color: var(--color-surface-elevated);
   border-color: var(--color-light-border);
   color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .dash-pref-item strong {
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .dash-pref-item span {
+  color: var(--color-warm-gray);
+}
+
+[data-theme='dark'] .dash-btn--outline {
+  color: #8fd3ad;
+  border-color: var(--color-light-border);
 }
 
 [data-theme='dark'] .dash-metric__value,
@@ -559,6 +573,34 @@
 [data-theme='dark'] .adm-input,
 [data-theme='dark'] .adm-select,
 [data-theme='dark'] .adm-textarea {
+  background-color: var(--color-surface-elevated);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .adm-kpi-card,
+[data-theme='dark'] .adm-hotel-card,
+[data-theme='dark'] .adm-app-card,
+[data-theme='dark'] .adm-filter-bar,
+[data-theme='dark'] .adm-filter-pill,
+[data-theme='dark'] .adm-mobile-card,
+[data-theme='dark'] .adm-profile-menu,
+[data-theme='dark'] .adm-inv-section,
+[data-theme='dark'] .adm-doc-row,
+[data-theme='dark'] .adm-room-chip,
+[data-theme='dark'] .adm-empty-state {
+  background-color: var(--color-surface);
+  border-color: var(--color-light-border);
+  color: var(--color-charcoal);
+}
+
+[data-theme='dark'] .adm-search-input-wrap {
+  background-color: var(--color-surface-elevated);
+  border-color: var(--color-light-border);
+}
+
+[data-theme='dark'] .adm-cell-code,
+[data-theme='dark'] .adm-app-docs-box {
   background-color: var(--color-surface-elevated);
   border-color: var(--color-light-border);
   color: var(--color-charcoal);

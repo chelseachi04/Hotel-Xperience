@@ -6,7 +6,7 @@ import ThemeToggle from '../ThemeToggle';
 import logoImg from '../../assets/logo.jpg';
 import './HotelNavbar.css';
 
-export default function HotelNavbar({ hotel, onOpenContact, onOpenBooking }) {
+export default function HotelNavbar({ hotel, canBookOnline = true, onOpenContact }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const location = useLocation();
@@ -115,25 +115,37 @@ export default function HotelNavbar({ hotel, onOpenContact, onOpenBooking }) {
           <div className="hotel-navbar__actions">
             <ThemeToggle />
             <NotificationBell />
-            <Link
-              to={`${basePath}/book`}
-              className="btn btn-primary hotel-navbar__cta"
-            >
-              Book Now
-              <ArrowRight size={13} />
-            </Link>
+            {canBookOnline ? (
+              <Link
+                to={`${basePath}/book`}
+                className="btn btn-primary hotel-navbar__cta"
+              >
+                Book Now
+                <ArrowRight size={13} />
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-outline hotel-navbar__cta"
+                onClick={onOpenContact}
+              >
+                Contact Desk
+              </button>
+            )}
           </div>
 
           {/* Mobile Right Controls: Compact Book Button & Hamburger */}
           <div className="hotel-navbar__mobile-right">
             <ThemeToggle />
-            <Link
-              to={`${basePath}/book`}
-              className="hotel-navbar__mobile-book-btn"
-              aria-label="Book stay"
-            >
-              Book
-            </Link>
+            {canBookOnline && (
+              <Link
+                to={`${basePath}/book`}
+                className="hotel-navbar__mobile-book-btn"
+                aria-label="Book stay"
+              >
+                Book
+              </Link>
+            )}
             <button
               type="button"
               className="hotel-navbar__toggle"
@@ -244,7 +256,7 @@ export default function HotelNavbar({ hotel, onOpenContact, onOpenBooking }) {
               </a>
               <Link to={`${basePath}/rooms`} className="hotel-navbar__drawer-link" onClick={closeMenu}>
                 <BedDouble size={18} />
-                <span>Rooms & Suites ({hotel.rooms?.length || 3})</span>
+                <span>Rooms & Suites ({canBookOnline ? (hotel.rooms?.length || 0) : 0})</span>
               </Link>
               <Link to={`${basePath}/gallery`} className="hotel-navbar__drawer-link" onClick={closeMenu}>
                 <Image size={18} />
@@ -269,14 +281,28 @@ export default function HotelNavbar({ hotel, onOpenContact, onOpenBooking }) {
 
           {/* Drawer Footer CTA */}
           <div className="hotel-navbar__drawer-footer">
-            <Link
-              to={`${basePath}/book`}
-              className="hotel-navbar__drawer-book-btn"
-              onClick={closeMenu}
-            >
-              <span>Book Your Stay</span>
-              <ArrowRight size={16} />
-            </Link>
+            {canBookOnline ? (
+              <Link
+                to={`${basePath}/book`}
+                className="hotel-navbar__drawer-book-btn"
+                onClick={closeMenu}
+              >
+                <span>Book Your Stay</span>
+                <ArrowRight size={16} />
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className="hotel-navbar__drawer-book-btn"
+                onClick={() => {
+                  closeMenu();
+                  onOpenContact();
+                }}
+              >
+                <span>Contact Property Desk</span>
+                <ArrowRight size={16} />
+              </button>
+            )}
           </div>
         </div>
       </header>

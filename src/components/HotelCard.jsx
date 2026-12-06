@@ -68,7 +68,10 @@ export default function HotelCard({ hotel }) {
         <div className="hotel-card__footer">
           <div className="hotel-card__pricing">
             <span className="hotel-card__price-label">{hotel.priceLabel}</span>
-            <span className="hotel-card__price">{hotel.price} <span className="hotel-card__price-unit">/ night</span></span>
+            <span className="hotel-card__price">
+              {hotel.price}{' '}
+              {hotel.priceNumeric !== null && <span className="hotel-card__price-unit">/ night</span>}
+            </span>
           </div>
           <Link to={`/hotels/${hotel.slug}`} className="hotel-card__view-btn">
             View Hotel

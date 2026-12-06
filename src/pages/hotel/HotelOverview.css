@@ -86,6 +86,12 @@
   gap: 18px;
 }
 
+.hotel-hero__split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
 .hotel-hero__field {
   display: flex;
   flex-direction: column;

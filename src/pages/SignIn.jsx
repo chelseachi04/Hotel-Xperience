@@ -6,7 +6,6 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { supabase } from '../lib/supabaseClient';
 import ThemeToggle from '../components/ThemeToggle';
 import logoImg from '../assets/logo.jpg';
 import './SignIn.css';
@@ -39,7 +38,6 @@ export default function SignIn({ defaultMode = 'signin' }) {
 
   // Status states
   const [isLoading, setIsLoading] = useState(false);
-  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [authSuccess, setAuthSuccess] = useState(false);
   const [successUser, setSuccessUser] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -57,7 +55,7 @@ export default function SignIn({ defaultMode = 'signin' }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (isLoading || isGoogleLoading) return;
+    if (isLoading) return;
     setErrorMsg('');
     setSuggestedType(null);
 
@@ -66,10 +64,6 @@ export default function SignIn({ defaultMode = 'signin' }) {
 
     if (mode === 'signup') {
       if (!fullName.trim()) { setErrorMsg('Please enter your full name'); return; }
-      if (accountType === 'hotel_manager' && !hotelName.trim()) { 
-        setErrorMsg('Please enter your hotel or property name'); 
-        return; 
-      }
       if (accountType === 'hotel_manager' && !phone.trim()) {
         setErrorMsg('Please enter a phone number so our team can reach you');
         return;
@@ -103,6 +97,12 @@ export default function SignIn({ defaultMode = 'signin' }) {
         const result = await signIn(cleanEmail, cleanPassword, accountType);
 
         if (!result.success) {
+          if (result.isPendingApproval) {
+            setManagerApprovalPending({
+              hotelName: result.hotelName || hotelName || 'your property',
+            });
+            return;
+          }
           setErrorMsg(result.error);
           if (result.suggestedAccountType) {
             setSuggestedType(result.suggestedAccountType);
@@ -114,7 +114,7 @@ export default function SignIn({ defaultMode = 'signin' }) {
         setAuthSuccess(true);
         setTimeout(() => {
           navigate(result.redirectTo || '/');
-        }, 1200);
+        }, 1000);
       } else {
         // Register flow
         const result = await register({
@@ -162,7 +162,7 @@ export default function SignIn({ defaultMode = 'signin' }) {
 
   const handleForgotSubmit = async (e) => {
     e.preventDefault();
-    if (isLoading || isGoogleLoading) return;
+    if (isLoading) return;
     const cleanEmail = (forgotEmail || '').trim();
     if (!cleanEmail || !/\S+@\S+\.\S+/.test(cleanEmail)) {
       setForgotError('Please enter a valid email address.');
@@ -189,52 +189,6 @@ export default function SignIn({ defaultMode = 'signin' }) {
       setForgotError(err.message || 'Failed to send reset link.');
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const handleGoogleSignIn = async () => {
-    if (isLoading || isGoogleLoading) return;
-    setIsLoading(true);
-    setIsGoogleLoading(true);
-    setErrorMsg('');
-    try {
-      const { data, error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: window.location.origin,
-          skipBrowserRedirect: true,
-        },
-      });
-
-      if (error) {
-        setErrorMsg(error.message || 'Google sign in could not be initiated.');
-        return;
-      }
-
-      if (data?.url) {
-        // Pre-check if Google OAuth is enabled in Supabase project
-        try {
-          const testRes = await fetch(data.url);
-          if (!testRes.ok) {
-            const errData = await testRes.json().catch(() => null);
-            if (testRes.status === 400 && errData?.msg?.toLowerCase().includes('provider is not enabled')) {
-              setErrorMsg(
-                'Google Sign-In is not currently enabled in this Supabase project. Please configure Google OAuth in your Supabase Dashboard (Authentication → Providers → Google) or sign in with your email and password.'
-              );
-              return;
-            }
-          }
-        } catch {
-          // If precheck network fails or CORS blocks, fall through to redirect
-        }
-
-        window.location.assign(data.url);
-      }
-    } catch (err) {
-      setErrorMsg(err.message || 'Google authentication error.');
-    } finally {
-      setIsLoading(false);
-      setIsGoogleLoading(false);
     }
   };
 
@@ -371,7 +325,11 @@ export default function SignIn({ defaultMode = 'signin' }) {
                 <div style={{ marginTop: '4px' }}>
                   1. Check your email inbox (and spam folder).<br />
                   2. Click the verification link.<br />
-                  3. Return and sign in with your credentials.
+                  {emailVerificationPending.accountType === 'hotel_manager' ? (
+                    <>3. Return, sign in, and submit your full hotel application.</>
+                  ) : (
+                    <>3. Return and sign in with your credentials.</>
+                  )}
                 </div>
               </div>
 
@@ -421,28 +379,6 @@ export default function SignIn({ defaultMode = 'signin' }) {
             </div>
           ) : (
             <>
-              {/* Social Login Options */}
-              <div className="auth-social">
-                <button 
-                  type="button" 
-                  className="auth-social-btn"
-                  onClick={handleGoogleSignIn}
-                  disabled={isLoading || isGoogleLoading}
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24">
-                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
-                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
-                  </svg>
-                  <span>{isGoogleLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
-                </button>
-              </div>
-
-              <div className="auth-divider">
-                <span>or continue with email as {accountType === 'hotel_manager' ? 'Hotel Manager' : 'Customer'}</span>
-              </div>
-
               {errorMsg && (
                 <div className={`auth-error-banner ${errorMsg.includes('under review') ? 'auth-error-banner--warning' : ''}`}>
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
@@ -487,16 +423,15 @@ export default function SignIn({ defaultMode = 'signin' }) {
 
                 {mode === 'signup' && accountType === 'hotel_manager' && (
                   <div className="auth-field">
-                    <label className="auth-label">Hotel / Property Name</label>
+                    <label className="auth-label">Planned Hotel / Property Name (Optional)</label>
                     <div className="auth-input-wrap">
                       <Building2 size={16} className="auth-input-icon" />
                       <input
                         type="text"
                         className="auth-input"
-                        placeholder="e.g. Abraka Grand Palms Hotel"
+                        placeholder="Full application details submitted after sign-in"
                         value={hotelName}
                         onChange={(e) => setHotelName(e.target.value)}
-                        required
                       />
                     </div>
                   </div>
@@ -619,9 +554,9 @@ export default function SignIn({ defaultMode = 'signin' }) {
                 <button
                   type="submit"
                   className="btn btn-primary auth-submit-btn"
-                  disabled={isLoading || isGoogleLoading}
+                  disabled={isLoading}
                 >
-                  {isLoading && !isGoogleLoading ? (
+                  {isLoading ? (
                     'Authenticating...'
                   ) : mode === 'signin' ? (
                     <>

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { LayoutDashboard } from 'lucide-react';
-import { NavLink, Link, useLocation } from 'react-router-dom';
+import { NavLink, Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import NotificationBell from './NotificationBell';
 import HotelApplicationModal from './HotelApplicationModal';
@@ -19,7 +19,17 @@ export default function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [isListModalOpen, setIsListModalOpen] = useState(false);
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { openAuth, isAuthenticated, currentUser, signOut, userRole } = useAuth();
+
+  useEffect(() => {
+    if (searchParams.get('openApplication') === 'true') {
+      setIsListModalOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('openApplication');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     const handleScroll = () => {

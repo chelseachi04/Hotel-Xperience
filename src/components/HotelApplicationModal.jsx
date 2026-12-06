@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react';
-import { X, CheckCircle2, Loader2, Sparkles } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { X, CheckCircle2, Loader2, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { applicationService } from '../services/applicationService';
+import { applicationService, VALID_HOTEL_CATEGORIES } from '../services/applicationService';
 import './HotelApplicationModal.css';
 
 const ABRAKA_ZONES = [
@@ -14,35 +14,40 @@ const ABRAKA_ZONES = [
   'Old Abraka Road',
 ];
 
-const ACCOMMODATION_TYPES = [
-  'Standard Hotel / Lodge',
-  'Luxury Resort',
-  'Boutique Lodge',
-  'Student Executive Apartment',
-  'Guest House',
+const CATEGORY_OPTIONS = [
+  { value: 'Hotel', label: 'Hotel' },
+  { value: 'Resort', label: 'Resort' },
+  { value: 'Boutique', label: 'Boutique' },
+  { value: 'Eco-Lodge', label: 'Eco-Lodge' },
+  { value: 'Apartment', label: 'Apartment' },
+  { value: 'Luxury', label: 'Luxury' },
+  { value: 'Standard', label: 'Standard' },
 ];
 
 const AMENITY_OPTIONS = [
-  { id: 'generator', label: '24/7 Generator', defaultChecked: true },
-  { id: 'pool', label: 'Swimming Pool', defaultChecked: false },
-  { id: 'guard', label: 'Uniformed Guard', defaultChecked: true },
-  { id: 'wifi', label: 'Free Wi-Fi', defaultChecked: false },
-  { id: 'restaurant', label: 'Restaurant / Bar', defaultChecked: true },
-  { id: 'river_access', label: 'Ethiope River Access', defaultChecked: false },
+  { id: 'generator', label: '24/7 Generator' },
+  { id: 'pool', label: 'Swimming Pool' },
+  { id: 'guard', label: 'Uniformed Guard' },
+  { id: 'wifi', label: 'Free Wi-Fi' },
+  { id: 'restaurant', label: 'Restaurant / Bar' },
+  { id: 'river_access', label: 'Ethiope River Access' },
 ];
 
 export default function HotelApplicationModal({ isOpen, onClose }) {
-  const { currentUser } = useAuth();
+  const { currentUser, isAuthenticated, openAuth } = useAuth();
+  const submitLockRef = useRef(false);
 
   const [formData, setFormData] = useState({
     name: '',
     area: '',
-    category: 'Standard Hotel / Lodge',
+    address: '',
+    category: '',
     totalRooms: '',
     startingRate: '',
+    description: '',
     ownerName: '',
     contactPhone: '',
-    amenities: ['24/7 Generator', 'Uniformed Guard', 'Restaurant / Bar'],
+    amenities: [],
   });
 
   const [errors, setErrors] = useState({});
@@ -50,7 +55,7 @@ export default function HotelApplicationModal({ isOpen, onClose }) {
   const [submissionError, setSubmissionError] = useState('');
   const [submittedApp, setSubmittedApp] = useState(null);
 
-  // Sync authenticated user info if available
+  // Sync authenticated user contact info if available
   useEffect(() => {
     if (currentUser) {
       setFormData((prev) => ({
@@ -94,13 +99,27 @@ export default function HotelApplicationModal({ isOpen, onClose }) {
     const errs = {};
     if (!formData.name.trim()) errs.name = 'Official hotel / lodge name is required';
     if (!formData.area || formData.area === 'Select Property Location') {
-      errs.area = 'Please select property location';
+      errs.area = 'Please select property area / location';
     }
-    if (!formData.category) errs.category = 'Please select accommodation type';
-    if (!String(formData.totalRooms).trim()) errs.totalRooms = 'Total rooms available is required';
-    if (!String(formData.startingRate).trim()) errs.startingRate = 'Base room rate is required';
+    if (!formData.address.trim()) {
+      errs.address = 'Property street address is required';
+    }
+    if (!formData.category || !VALID_HOTEL_CATEGORIES.includes(formData.category)) {
+      errs.category = 'Please select a valid hotel category';
+    }
+    const roomsNum = Number(String(formData.totalRooms).trim());
+    if (!String(formData.totalRooms).trim() || !Number.isInteger(roomsNum) || roomsNum < 1) {
+      errs.totalRooms = 'Enter a whole number of 1 or more rooms';
+    }
+    const rawRate = String(formData.startingRate || '').replace(/,/g, '').trim();
+    if (rawRate !== '') {
+      const rateNum = Number(rawRate.replace(/[^0-9.]/g, ''));
+      if (!Number.isFinite(rateNum) || rateNum <= 0) {
+        errs.startingRate = 'Enter a valid positive nightly rate or leave blank';
+      }
+    }
     if (!formData.ownerName.trim()) errs.ownerName = 'Manager / contact person is required';
-    if (!formData.contactPhone.trim()) errs.contactPhone = 'Manager WhatsApp phone is required';
+    if (!formData.contactPhone.trim()) errs.contactPhone = 'Manager WhatsApp / phone number is required';
 
     setErrors(errs);
     return Object.keys(errs).length === 0;
@@ -108,29 +127,39 @@ export default function HotelApplicationModal({ isOpen, onClose }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting || submitLockRef.current) return;
     setSubmissionError('');
+
+    if (!isAuthenticated || !currentUser) {
+      setSubmissionError('Please sign in with a verified account before submitting a hotel application.');
+      return;
+    }
 
     if (!validate()) return;
 
+    submitLockRef.current = true;
     setIsSubmitting(true);
     try {
       const payload = {
         name: formData.name.trim(),
         area: formData.area.trim(),
+        address: formData.address.trim(),
         category: formData.category.trim(),
-        totalRooms: formData.totalRooms,
-        startingRate: formData.startingRate,
+        totalRooms: formData.totalRooms.trim(),
+        startingRate: formData.startingRate.trim(),
+        description: formData.description.trim() || null,
         ownerName: formData.ownerName.trim(),
         contactPhone: formData.contactPhone.trim(),
         facilities: formData.amenities,
       };
 
-      const result = await applicationService.submitApplicationAsync(payload, currentUser);
+      const result = await applicationService.submitApplicationAsync(payload);
       setSubmittedApp(result);
     } catch (err) {
       console.error('Submission failed:', err);
       setSubmissionError(err.message || 'Submission could not be completed. Please try again.');
     } finally {
+      submitLockRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -142,12 +171,14 @@ export default function HotelApplicationModal({ isOpen, onClose }) {
     setFormData({
       name: '',
       area: '',
-      category: 'Standard Hotel / Lodge',
+      address: '',
+      category: '',
       totalRooms: '',
       startingRate: '',
+      description: '',
       ownerName: currentUser?.fullName || '',
       contactPhone: currentUser?.phone || '',
-      amenities: ['24/7 Generator', 'Uniformed Guard', 'Restaurant / Bar'],
+      amenities: [],
     });
     onClose();
   };
@@ -179,7 +210,39 @@ export default function HotelApplicationModal({ isOpen, onClose }) {
         </div>
 
         {/* Modal Content */}
-        {submittedApp ? (
+        {!isAuthenticated || !currentUser ? (
+          <div className="init-modal-success">
+            <div className="init-modal-success__icon" style={{ background: '#fef3c7', color: '#b45309' }}>
+              <Lock size={40} strokeWidth={1.75} />
+            </div>
+            <h3 className="init-modal-success__title">Account Verification Required</h3>
+            <p className="init-modal-success__subtitle">
+              To protect property ownership, you must sign in with an authenticated HOTEL XPERIENCE account (or register and verify your email) before submitting a hotel application.
+            </p>
+            <div className="init-auth-actions">
+              <button
+                type="button"
+                className="init-modal-submit-btn"
+                onClick={() => {
+                  onClose();
+                  openAuth('signin', 'hotel_manager');
+                }}
+              >
+                SIGN IN TO APPLY
+              </button>
+              <button
+                type="button"
+                className="init-modal-secondary-btn"
+                onClick={() => {
+                  onClose();
+                  openAuth('signup', 'hotel_manager');
+                }}
+              >
+                CREATE PARTNER ACCOUNT
+              </button>
+            </div>
+          </div>
+        ) : submittedApp ? (
           <div className="init-modal-success">
             <div className="init-modal-success__icon">
               <CheckCircle2 size={52} strokeWidth={1.75} />
@@ -272,7 +335,7 @@ export default function HotelApplicationModal({ isOpen, onClose }) {
 
               <div className="init-form-group">
                 <label className="init-form-label">
-                  Accommodation Type <span className="init-req">*</span>
+                  Hotel Category <span className="init-req">*</span>
                 </label>
                 <div className="init-select-wrap">
                   <select
@@ -282,8 +345,9 @@ export default function HotelApplicationModal({ isOpen, onClose }) {
                     onChange={handleInputChange}
                     required
                   >
-                    {ACCOMMODATION_TYPES.map((type) => (
-                      <option key={type} value={type}>{type}</option>
+                    <option value="" disabled>Select Hotel Category</option>
+                    {CATEGORY_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
                     ))}
                   </select>
                 </div>
@@ -291,14 +355,33 @@ export default function HotelApplicationModal({ isOpen, onClose }) {
               </div>
             </div>
 
-            {/* Row 2: Total Rooms Available & Base Room Rate */}
+            {/* Street Address */}
+            <div className="init-form-group">
+              <label className="init-form-label">
+                Property Street Address <span className="init-req">*</span>
+              </label>
+              <input
+                type="text"
+                name="address"
+                className={`init-form-input ${errors.address ? 'init-form-input--error' : ''}`}
+                placeholder="e.g. 14 Old Sapele-Agbor Road, Abraka"
+                value={formData.address}
+                onChange={handleInputChange}
+                required
+              />
+              {errors.address && <span className="init-form-error">{errors.address}</span>}
+            </div>
+
+            {/* Row 2: Total Rooms Available & Optional Starting Rate */}
             <div className="init-form-row">
               <div className="init-form-group">
                 <label className="init-form-label">
                   Total Rooms Available <span className="init-req">*</span>
                 </label>
                 <input
-                  type="text"
+                  type="number"
+                  min="1"
+                  step="1"
                   name="totalRooms"
                   className={`init-form-input ${errors.totalRooms ? 'init-form-input--error' : ''}`}
                   placeholder="e.g. 16"
@@ -311,19 +394,33 @@ export default function HotelApplicationModal({ isOpen, onClose }) {
 
               <div className="init-form-group">
                 <label className="init-form-label">
-                  Base Room Rate (₦ / Night) <span className="init-req">*</span>
+                  Indicative Starting Rate (₦ / Night, Optional)
                 </label>
                 <input
                   type="text"
                   name="startingRate"
                   className={`init-form-input ${errors.startingRate ? 'init-form-input--error' : ''}`}
-                  placeholder="e.g. ₦35,000"
+                  placeholder="Optional — set room rates after approval"
                   value={formData.startingRate}
                   onChange={handleInputChange}
-                  required
                 />
                 {errors.startingRate && <span className="init-form-error">{errors.startingRate}</span>}
               </div>
+            </div>
+
+            {/* Property Description (Optional) */}
+            <div className="init-form-group">
+              <label className="init-form-label">
+                Brief Property Description (Optional)
+              </label>
+              <textarea
+                name="description"
+                rows={2}
+                className="init-form-input init-form-textarea"
+                placeholder="Describe your property setting, style, and guest experience (optional)"
+                value={formData.description}
+                onChange={handleInputChange}
+              />
             </div>
 
             {/* Row 3: Manager / Contact Person & Manager WhatsApp Phone */}

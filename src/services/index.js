@@ -5,6 +5,7 @@ export { hotelService } from './hotelService';
 export { roomService, SEED_ROOMS } from './roomService';
 export { bookingService, generateBookingReference, calculateStayPricing } from './bookingService';
 export { applicationService } from './applicationService';
+export { adminService } from './adminService';
 export { paymentService, DEFAULT_PLATFORM_SETTINGS } from './paymentService';
 export { notificationService } from './notificationService';
 export { emailService } from './emailService';

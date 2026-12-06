@@ -2,13 +2,15 @@ import { useState, useEffect, useMemo } from 'react';
 import { useOutletContext, useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { 
   Calendar, Users, Bed, Check, ArrowRight, ArrowLeft, ShieldCheck, 
-  Sparkles, Waves, Dumbbell, Ship, Printer, CheckCircle2, 
+  Waves, Dumbbell, Ship, Printer, CheckCircle2, 
   CreditCard, Building2, Wallet, MapPin, Phone, Mail, User, Clock, AlertCircle,
   Percent, ChevronDown
 } from 'lucide-react';
 import { useNotifications } from '../../context/NotificationContext';
 import { useAuth } from '../../context/AuthContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
+import { bookingService } from '../../services/bookingService';
+import { addDaysToDateStr, calculateNightsBetween, getHotelLocalDate } from '../../utils/dateUtils';
 import './HotelBookingWizard.css';
 
 // ─── Storage Keys (cross-portal sync) ─────────────────────────────────────────
@@ -23,31 +25,12 @@ function loadStore(key, fallback) {
 }
 function saveStore(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch {} }
 
-// Get today's date as YYYY-MM-DD string
-function todayISO() {
-  const d = new Date();
-  return d.toFullYear
-    ? undefined
-    : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-// Returns YYYY-MM-DD for today (safe, no prototype issue)
 function getTodayStr() {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return getHotelLocalDate('Africa/Lagos');
 }
 
-// Returns YYYY-MM-DD for tomorrow
 function getTomorrowStr() {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return addDaysToDateStr(getHotelLocalDate('Africa/Lagos'), 1);
 }
 
 function fmtNGN(n) {
@@ -107,12 +90,7 @@ const ADD_ON_SERVICES = [
 ];
 
 function calculateNights(checkInStr, checkOutStr) {
-  if (!checkInStr || !checkOutStr) return 0;
-  const start = new Date(checkInStr);
-  const end = new Date(checkOutStr);
-  const diffTime = end - start;
-  const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-  return diffDays > 0 ? diffDays : 0;
+  return calculateNightsBetween(checkInStr, checkOutStr);
 }
 
 function allocateRoomNumber(roomName) {
@@ -140,10 +118,10 @@ function allocateRoomDisplay(roomName) {
 export default function HotelBookingWizard() {
   const context = useOutletContext() || {};
   const hotel = context.hotel;
+  const canBookOnline = context.canBookOnline;
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
-  const { addBookingNotification, setActiveReceipt } = useNotifications();
-  const { addBookingToUser } = useAuth();
+  const { addBookingNotification } = useNotifications();
+  const { addBookingToUser, currentUser, isAuthenticated, openAuth } = useAuth();
 
   // Step state: 1 (Dates), 2 (Room & Extras), 3 (Guest Details), 4 (Review), 5 (Payment), 6 (Confirmation)
   const [currentStep, setCurrentStep] = useState(1);
@@ -156,18 +134,31 @@ export default function HotelBookingWizard() {
   const initialRoomId = searchParams.get('room') || (hotel?.rooms?.[0]?.id || '');
   const [selectedRoomId, setSelectedRoomId] = useState(initialRoomId);
 
+  const hasExplicitRoomParam = Boolean(searchParams.get('room'));
   const [arrivalDate, setArrivalDate] = useState(searchParams.get('arrival') || '');
   const [departureDate, setDepartureDate] = useState(searchParams.get('departure') || '');
-  const [guests, setGuests] = useState(searchParams.get('guests') || '2 Guests, 1 Room');
-  const [roomsCount, setRoomsCount] = useState(1);
+  const [guestsCount, setGuestsCount] = useState(() => {
+    const parsed = parseInt(searchParams.get('guests'), 10);
+    return Number.isFinite(parsed) && parsed >= 1 ? Math.min(parsed, 50) : 2;
+  });
+  const [roomsCount, setRoomsCount] = useState(() => {
+    const parsed = parseInt(searchParams.get('rooms'), 10);
+    return Number.isFinite(parsed) && parsed >= 1 ? Math.min(parsed, 20) : 1;
+  });
 
   // Add-on services state (fetched from public.add_on_services with fallback)
   const [addOnServices, setAddOnServices] = useState(ADD_ON_SERVICES);
   const [selectedAddOnIds, setSelectedAddOnIds] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [bookingError, setBookingError] = useState(null);
+  const [taxRatePct, setTaxRatePct] = useState(() => {
+    const settings = loadStore(STORAGE_KEY_ADMIN_SETTINGS, {});
+    return Number(settings.tourismLevyVat ?? 5);
+  });
+  const [categoryAvailability, setCategoryAvailability] = useState({});
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
 
-  // Fetch dynamic add-ons from Supabase public.add_on_services
+  // Fetch dynamic add-ons and tax settings from Supabase
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let isMounted = true;
@@ -191,16 +182,42 @@ export default function HotelBookingWizard() {
       .catch((err) => {
         console.warn('Failed to fetch add-on services from Supabase:', err);
       });
-    return () => { isMounted = false; };
-  }, []);
 
-  // Guest details state
+    if (currentUser?.id) {
+      supabase
+        .from('platform_settings')
+        .select('value')
+        .eq('key', 'platform_commission')
+        .maybeSingle()
+        .then(({ data }) => {
+          const vat = Number(data?.value?.tourismLevyVat);
+          if (isMounted && Number.isFinite(vat) && vat >= 0) {
+            setTaxRatePct(vat);
+          }
+        })
+        .catch(() => {});
+    }
+    return () => { isMounted = false; };
+  }, [currentUser?.id]);
+
+  // Guest details state (pre-filled from authenticated user when available)
   const [guestDetails, setGuestDetails] = useState({
     fullName: '',
     email: '',
     phone: '',
     specialRequests: '',
   });
+
+  useEffect(() => {
+    if (currentUser) {
+      setGuestDetails((prev) => ({
+        ...prev,
+        fullName: prev.fullName || currentUser.fullName || '',
+        email: prev.email || currentUser.email || '',
+        phone: prev.phone || currentUser.phone || '',
+      }));
+    }
+  }, [currentUser]);
 
   const [validationErrors, setValidationErrors] = useState({});
 
@@ -230,14 +247,137 @@ export default function HotelBookingWizard() {
     );
   }, [hotel, selectedRoomId]);
 
-  // Load tax rate from Admin Platform Settings (live)
-  const taxRate = useMemo(() => {
-    const settings = loadStore(STORAGE_KEY_ADMIN_SETTINGS, {});
-    const levy = Number(settings.tourismLevyVat || 5);
-    return levy / 100; // e.g. 5% -> 0.05
-  }, []);
+  const taxRate = taxRatePct / 100;
 
-  const taxRatePct = Math.round(taxRate * 100);
+  // Check real room availability in Supabase across categories whenever hotel or dates change
+  useEffect(() => {
+    let active = true;
+    const nightsCount = calculateNights(arrivalDate, departureDate);
+    if (!isSupabaseConfigured || !hotel || nightsCount < 1) {
+      setCategoryAvailability({});
+      setAvailabilityLoading(false);
+      return;
+    }
+
+    const hotelUuid = hotel.uuid || hotel.id;
+    const categoriesToCheck = (hotel.rooms || []).filter((rm) =>
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(rm.uuid || rm.id || ''))
+    );
+
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(hotelUuid || '')) ||
+      categoriesToCheck.length === 0
+    ) {
+      setCategoryAvailability({});
+      setAvailabilityLoading(false);
+      return;
+    }
+
+    setAvailabilityLoading(true);
+
+    Promise.all(
+      categoriesToCheck.map(async (rm) => {
+        const catUuid = rm.uuid || rm.id;
+        const res = await bookingService.checkCategoryAvailability({
+          hotelId: hotelUuid,
+          categoryId: catUuid,
+          checkInDate: arrivalDate,
+          checkOutDate: departureDate,
+        });
+        return [catUuid, res];
+      })
+    ).then((entries) => {
+      if (!active) return;
+      const nextMap = {};
+      for (const [catUuid, res] of entries) {
+        nextMap[catUuid] = {
+          checkedFromDatabase: Boolean(res?.checkedFromDatabase),
+          totalRooms: Number(res?.totalRooms || 0),
+          availableRooms: Number(res?.availableRooms || 0),
+        };
+      }
+      setCategoryAvailability(nextMap);
+      setAvailabilityLoading(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [hotel, arrivalDate, departureDate]);
+
+  const availabilityInfo = useMemo(() => {
+    const catKey = currentRoom?.uuid || currentRoom?.id;
+    const catAvail = catKey ? categoryAvailability[catKey] : null;
+    if (catAvail) {
+      return {
+        loading: availabilityLoading,
+        checkedFromDatabase: catAvail.checkedFromDatabase,
+        totalRooms: catAvail.totalRooms,
+        availableRooms: catAvail.availableRooms,
+      };
+    }
+    return {
+      loading: availabilityLoading,
+      checkedFromDatabase: false,
+      totalRooms: Number(currentRoom?.physicalRoomsCount || 0),
+      availableRooms: Number(currentRoom?.physicalRoomsCount || 0),
+    };
+  }, [categoryAvailability, availabilityLoading, currentRoom]);
+
+  // Real maximum room count selectable in Step 1 (never exceeds real DB availability/inventory)
+  const step1Inventory = useMemo(() => {
+    const checkedEntries = Object.values(categoryAvailability).filter((c) => c.checkedFromDatabase);
+    if (isSupabaseConfigured && checkedEntries.length > 0) {
+      if (hasExplicitRoomParam && availabilityInfo.checkedFromDatabase) {
+        return {
+          checkedFromDatabase: true,
+          maxRooms: availabilityInfo.availableRooms,
+        };
+      }
+      return {
+        checkedFromDatabase: true,
+        maxRooms: Math.max(0, ...checkedEntries.map((c) => c.availableRooms)),
+      };
+    }
+
+    if (isSupabaseConfigured) {
+      if (hasExplicitRoomParam && Number.isFinite(Number(currentRoom?.physicalRoomsCount))) {
+        return {
+          checkedFromDatabase: false,
+          maxRooms: Math.max(0, Number(currentRoom.physicalRoomsCount)),
+        };
+      }
+      const maxPhysical = Math.max(
+        0,
+        ...((hotel?.rooms || []).map((rm) => Number(rm.physicalRoomsCount) || 0))
+      );
+      return {
+        checkedFromDatabase: false,
+        maxRooms: maxPhysical > 0 ? maxPhysical : Math.max(0, Number(hotel?.roomsAvailable || 0)),
+      };
+    }
+
+    return {
+      checkedFromDatabase: false,
+      maxRooms: Math.max(1, Number(currentRoom?.physicalRoomsCount || hotel?.roomsAvailable || 1)),
+    };
+  }, [categoryAvailability, availabilityInfo, hasExplicitRoomParam, currentRoom, hotel]);
+
+  // Real schema occupancy calculation for currentRoom (never invents max occupancy)
+  const perRoomMaxGuests = useMemo(() => {
+    const val = Number(currentRoom?.maxGuests);
+    return Number.isFinite(val) && val > 0 ? val : null;
+  }, [currentRoom]);
+
+  const totalPermittedGuests = perRoomMaxGuests !== null ? perRoomMaxGuests * roomsCount : null;
+  const occupancyExceeded = totalPermittedGuests !== null && guestsCount > totalPermittedGuests;
+
+  // Clamp selected roomsCount down if live Supabase availability for chosen dates is smaller
+  useEffect(() => {
+    if (!availabilityLoading && step1Inventory.maxRooms >= 1 && roomsCount > step1Inventory.maxRooms) {
+      setRoomsCount(step1Inventory.maxRooms);
+    }
+  }, [availabilityLoading, step1Inventory.maxRooms, roomsCount]);
 
   // ─── Real-Time Price Formula ───────────────────────────────────────────────
   const nights = useMemo(() => calculateNights(arrivalDate, departureDate), [arrivalDate, departureDate]);
@@ -298,17 +438,58 @@ export default function HotelBookingWizard() {
         });
         return;
       }
-      if (new Date(departureDate) <= new Date(arrivalDate)) {
+      if (arrivalDate < todayStr) {
+        setValidationErrors({
+          dates: 'Check-in date cannot be in the past.',
+        });
+        return;
+      }
+      if (calculateNights(arrivalDate, departureDate) < 1) {
         setValidationErrors({
           dates: 'Check-out date must be after check-in date.',
         });
         return;
       }
+      if (isSupabaseConfigured && step1Inventory.checkedFromDatabase && step1Inventory.maxRooms < 1) {
+        setValidationErrors({
+          dates: `No rooms are currently available at ${hotel.name} for ${arrivalDate} → ${departureDate}. Please try different dates.`,
+        });
+        return;
+      }
+      if (isSupabaseConfigured && step1Inventory.checkedFromDatabase && roomsCount > step1Inventory.maxRooms) {
+        setValidationErrors({
+          dates: `Only ${step1Inventory.maxRooms} room(s) available for these dates. Please reduce the number of rooms.`,
+        });
+        return;
+      }
       setValidationErrors({});
+    }
+    if (currentStep === 2) {
+      if (availabilityInfo.checkedFromDatabase) {
+        if (availabilityInfo.availableRooms < 1) {
+          setValidationErrors({
+            room: 'This room category is sold out for your selected dates. Please pick another room type or adjust your dates.',
+          });
+          return;
+        }
+        if (availabilityInfo.availableRooms < roomsCount) {
+          setValidationErrors({
+            room: `Only ${availabilityInfo.availableRooms} room(s) remaining in ${currentRoom.name} for your dates. Please reduce the room count or choose another category.`,
+          });
+          return;
+        }
+      }
+      if (occupancyExceeded) {
+        setValidationErrors({
+          room: `${guestsCount} guests exceed the capacity of ${roomsCount} ${currentRoom.name} room(s) (max ${perRoomMaxGuests} guests per room, ${totalPermittedGuests} total). Please go back to increase your rooms or select a category with higher occupancy.`,
+        });
+        return;
+      }
     }
     if (currentStep === 3) {
       if (!validateStep3()) return;
     }
+    setValidationErrors({});
     window.scrollTo({ top: 0, behavior: 'smooth' });
     setCurrentStep((prev) => Math.min(prev + 1, 5));
   };
@@ -320,18 +501,25 @@ export default function HotelBookingWizard() {
 
   // ─── Cross-Portal Sync Helper ─────────────────────────────────────────────
   const syncLocalStores = (record) => {
-    const roomNum = record.allocatedRoomNumber || (record.roomNumber ? String(record.roomNumber).replace(/[^0-9]/g, '') : '101');
+    const allocNums = Array.isArray(record.allocatedRoomNumbers) && record.allocatedRoomNumbers.length > 0
+      ? record.allocatedRoomNumbers.map(n => String(n).trim())
+      : String(record.allocatedRoomNumber || record.roomNumber || '101')
+          .replace(/^Rooms?\s*/i, '')
+          .split(',')
+          .map(n => n.trim())
+          .filter(Boolean);
+    const roomNumDisplay = allocNums.join(', ') || '101';
+    const roomWord = allocNums.length > 1 ? 'Rms' : 'Rm';
     const now = record.createdAt || new Date().toISOString();
-
-    // 2. Manager Portal Sync
-    const today = getTodayStr();
-    const isArrivalToday = record.dates?.arrival === today;
 
     const mgrRes = loadStore(STORAGE_KEY_MGR_RES, []);
     const mgrResEntry = {
       id: record.bookingRef,
       guestName: record.guest?.fullName || 'Guest',
-      room: roomNum,
+      room: roomNumDisplay,
+      allocatedRoomNumbers: allocNums,
+      roomsCount: Number(record.dates?.roomsCount || Math.max(1, allocNums.length)),
+      guestsCount: Number(record.dates?.guestsCount || parseInt(record.dates?.guests, 10) || 1),
       roomTier: record.roomName,
       arrival: record.dates?.arrival,
       departure: record.dates?.departure,
@@ -346,7 +534,7 @@ export default function HotelBookingWizard() {
 
     const mgrRooms = loadStore(STORAGE_KEY_MGR_ROOMS, []);
     const updatedRooms = mgrRooms.map(rm =>
-      String(rm.number) === String(roomNum) ? { ...rm, status: 'reserved' } : rm
+      allocNums.includes(String(rm.number).trim()) ? { ...rm, status: 'reserved' } : rm
     );
     saveStore(STORAGE_KEY_MGR_ROOMS, updatedRooms);
 
@@ -355,7 +543,7 @@ export default function HotelBookingWizard() {
       {
         id: Date.now(),
         icon: 'booking',
-        text: `New reservation: ${record.roomName} (Rm ${roomNum}) by ${record.guest?.fullName} · Ref ${record.bookingRef}`,
+        text: `New reservation: ${record.roomName} (${roomWord} ${roomNumDisplay}) by ${record.guest?.fullName} · Ref ${record.bookingRef}`,
         time: now,
       },
       ...mgrActs,
@@ -378,8 +566,15 @@ export default function HotelBookingWizard() {
 
   // ─── Complete Booking + Server-Authoritative RPC ────────────────────────────
   const handleCompleteBooking = async () => {
-    setIsSubmitting(true);
     setBookingError(null);
+
+    if (isSupabaseConfigured && (!isAuthenticated || !currentUser?.id)) {
+      setBookingError('Please sign in to your customer account to complete this reservation.');
+      openAuth('signin', 'customer');
+      return;
+    }
+
+    setIsSubmitting(true);
 
     // 1. Server-Authoritative Supabase RPC Execution
     if (isSupabaseConfigured) {
@@ -399,7 +594,7 @@ export default function HotelBookingWizard() {
           if (dbHotel) hotelId = dbHotel.id;
         }
 
-        if (!isUuid(categoryId)) {
+        if (!isUuid(categoryId) && isUuid(hotelId)) {
           const { data: dbCat } = await supabase
             .from('room_categories')
             .select('id')
@@ -410,14 +605,21 @@ export default function HotelBookingWizard() {
           if (dbCat) categoryId = dbCat.id;
         }
 
-        const guestCountNum = parseInt(guests, 10) || 2;
+        if (!isUuid(hotelId) || !isUuid(categoryId)) {
+          setBookingError(
+            'Live room inventory for this property is not yet available in the database. Please select another verified property or contact HOTEL XPERIENCE support.'
+          );
+          setIsSubmitting(false);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
 
         const { data: rpcResult, error: rpcError } = await supabase.rpc('create_booking_atomic', {
           p_hotel_id: hotelId,
           p_room_category_id: categoryId,
           p_check_in_date: arrivalDate,
           p_check_out_date: departureDate,
-          p_guest_count: guestCountNum,
+          p_guest_count: guestsCount,
           p_guest_details: {
             fullName: guestDetails.fullName,
             email: guestDetails.email,
@@ -442,14 +644,21 @@ export default function HotelBookingWizard() {
             setBookingError(
               'This room was just booked for the selected dates. Please select different dates or another room category.'
             );
-            setIsSubmitting(false);
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-            return;
+          } else {
+            setBookingError(rpcError.message || 'Unable to complete your reservation. Please try again.');
           }
-          throw rpcError;
+          setIsSubmitting(false);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
         }
 
         if (rpcResult && rpcResult.success) {
+          const allocatedNums = Array.isArray(rpcResult.allocatedRoomNumbers)
+            ? rpcResult.allocatedRoomNumbers
+            : String(rpcResult.allocatedRoomNumber || '')
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean);
           const bookingRecord = {
             id: rpcResult.bookingRef || rpcResult.id,
             bookingRef: rpcResult.bookingRef || rpcResult.id,
@@ -458,23 +667,25 @@ export default function HotelBookingWizard() {
             hotelSlug: hotel.slug,
             hotelAddress: hotel.address || hotel.location,
             roomName: rpcResult.roomName || currentRoom.name,
-            roomNumber: rpcResult.roomNumber || `Room ${rpcResult.allocatedRoomNumber}`,
+            roomNumber: rpcResult.roomNumber || (allocatedNums.length > 1 ? `Rooms ${allocatedNums.join(', ')}` : `Room ${rpcResult.allocatedRoomNumber}`),
             allocatedRoomNumber: rpcResult.allocatedRoomNumber,
+            allocatedRoomNumbers: allocatedNums,
             roomPriceNumeric: rpcResult.nightlyRate || roomRate,
             dates: {
               arrival: arrivalDate,
               departure: departureDate,
               nights: rpcResult.dates?.nights || nights,
-              guests,
-              roomsCount,
+              guests: rpcResult.dates?.guests || `${guestsCount} Guest${guestsCount > 1 ? 's' : ''}`,
+              guestsCount,
+              roomsCount: rpcResult.dates?.roomsCount || roomsCount,
             },
             guest: { ...guestDetails },
             addOns: rpcResult.addOns || selectedAddOns,
-            addOnsTotal: rpcResult.addOnsTotal || addOnsTotal,
-            roomSubtotal: rpcResult.roomSubtotal || roomSubtotal,
-            taxAmount: rpcResult.taxAmount || taxAmount,
-            taxRatePct: rpcResult.taxRatePct || taxRatePct,
-            totalAmount: rpcResult.totalAmount || grandTotal,
+            addOnsTotal: rpcResult.addOnsTotal ?? addOnsTotal,
+            roomSubtotal: rpcResult.roomSubtotal ?? roomSubtotal,
+            taxAmount: rpcResult.taxAmount ?? taxAmount,
+            taxRatePct: rpcResult.taxRatePct ?? taxRatePct,
+            totalAmount: rpcResult.totalAmount ?? grandTotal,
             paymentMethod,
             status: rpcResult.status || 'confirmed',
             timestamp: rpcResult.createdAt || new Date().toISOString(),
@@ -485,14 +696,18 @@ export default function HotelBookingWizard() {
           setCurrentStep(6);
           window.scrollTo({ top: 0, behavior: 'smooth' });
 
-          addBookingNotification(bookingRecord);
+          await addBookingNotification(bookingRecord);
           try { if (addBookingToUser) addBookingToUser(bookingRecord); } catch { /* noop */ }
           syncLocalStores(bookingRecord);
           setIsSubmitting(false);
           return;
         }
+
+        setBookingError('Reservation could not be confirmed by the server. Please try again.');
+        setIsSubmitting(false);
+        return;
       } catch (err) {
-        console.warn('Booking submission error fallback:', err);
+        console.error('Booking submission error:', err);
         const msg = (err.message || '').toLowerCase();
         if (
           err.code === '23P01' ||
@@ -502,10 +717,12 @@ export default function HotelBookingWizard() {
           setBookingError(
             'This room was just booked for the selected dates. Please select different dates or another room category.'
           );
-          setIsSubmitting(false);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-          return;
+        } else {
+          setBookingError(err.message || 'Unable to complete your reservation. Please verify your connection and try again.');
         }
+        setIsSubmitting(false);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
       }
     }
 
@@ -530,7 +747,8 @@ export default function HotelBookingWizard() {
         arrival: arrivalDate,
         departure: departureDate,
         nights,
-        guests,
+        guests: `${guestsCount} Guest${guestsCount > 1 ? 's' : ''}`,
+        guestsCount,
         roomsCount,
       },
       guest: { ...guestDetails },
@@ -585,17 +803,41 @@ export default function HotelBookingWizard() {
     );
   }
 
-  const hasRooms = Array.isArray(hotel.rooms) && hotel.rooms.length > 0;
+  if (isSupabaseConfigured && hotel.inventorySource !== 'supabase') {
+    return (
+      <div className="booking-wizard-page" style={{ padding: '80px 20px', textAlign: 'center' }}>
+        <div className="container" style={{ maxWidth: '580px', margin: '0 auto' }}>
+          <span className="eyebrow" style={{ color: 'var(--color-gold)' }}>DIRECT DESK RESERVATIONS</span>
+          <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '30px', margin: '16px 0' }}>
+            Verifying Live Property Inventory…
+          </h2>
+          <p style={{ color: 'var(--color-warm-gray)', lineHeight: 1.6 }}>
+            Checking verified room categories and real-time room availability for {hotel.name}.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const hasRooms =
+    canBookOnline !== false &&
+    hotel.hasBookableInventory !== false &&
+    !hotel.isDelisted &&
+    Array.isArray(hotel.rooms) &&
+    hotel.rooms.length > 0 &&
+    (!isSupabaseConfigured || (hotel.roomsAvailable ?? 0) > 0);
   if (!hasRooms) {
     return (
       <div className="booking-wizard-page" style={{ padding: '80px 20px', textAlign: 'center' }}>
         <div className="container" style={{ maxWidth: '580px', margin: '0 auto' }}>
           <span className="eyebrow" style={{ color: 'var(--color-gold)' }}>DIRECT DESK RESERVATIONS</span>
           <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '32px', margin: '16px 0' }}>
-            No Rooms Currently Available at {hotel.name}
+            Online Booking Not Yet Available for {hotel.name}
           </h2>
           <p style={{ color: 'var(--color-warm-gray)', marginBottom: '24px', lineHeight: 1.6 }}>
-            All room categories for this property are currently booked or undergoing scheduled maintenance. Please select different dates or browse our other verified Abraka accommodations.
+            {hotel.isDelisted
+              ? 'Online reservations for this property are currently paused by property management.'
+              : 'This property does not currently have verified room categories and active physical room inventory configured for online booking. Please explore our other verified stays or contact the property directly.'}
           </p>
           <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
             <Link to={`/hotels/${hotel.slug}`} className="btn btn-outline">
@@ -766,7 +1008,9 @@ export default function HotelBookingWizard() {
                     <div>
                       <span>Stay Duration</span>
                       <strong>
-                        {confirmedBooking.dates.nights} Night{confirmedBooking.dates.nights > 1 ? 's' : ''} · {confirmedBooking.dates.guests}
+                        {confirmedBooking.dates.nights} Night{confirmedBooking.dates.nights > 1 ? 's' : ''}
+                        {confirmedBooking.dates.roomsCount > 1 ? ` · ${confirmedBooking.dates.roomsCount} Rooms` : ''}
+                        {' '}· {confirmedBooking.dates.guests}
                       </strong>
                     </div>
                   </div>
@@ -959,12 +1203,7 @@ export default function HotelBookingWizard() {
                             setArrivalDate(e.target.value);
                             // Auto-advance checkout if needed
                             if (departureDate && e.target.value >= departureDate) {
-                              const d = new Date(e.target.value);
-                              d.setDate(d.getDate() + 1);
-                              const y = d.getFullYear();
-                              const m = String(d.getMonth()+1).padStart(2,'0');
-                              const day = String(d.getDate()).padStart(2,'0');
-                              setDepartureDate(`${y}-${m}-${day}`);
+                              setDepartureDate(addDaysToDateStr(e.target.value, 1));
                             }
                           }}
                           required
@@ -980,11 +1219,7 @@ export default function HotelBookingWizard() {
                           type="date"
                           className="form-input"
                           value={departureDate}
-                          min={arrivalDate ? (() => {
-                            const d = new Date(arrivalDate);
-                            d.setDate(d.getDate() + 1);
-                            return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-                          })() : tomorrowStr}
+                          min={arrivalDate ? addDaysToDateStr(arrivalDate, 1) : tomorrowStr}
                           onChange={(e) => setDepartureDate(e.target.value)}
                           required
                         />
@@ -993,38 +1228,65 @@ export default function HotelBookingWizard() {
                     </div>
 
                     <div className="form-field">
-                      <label className="form-label">Guests &amp; Accommodation</label>
+                      <label className="form-label" htmlFor="wizard-guests-select">Number of Guests</label>
                       <div className="form-input-wrap">
                         <select
+                          id="wizard-guests-select"
                           className="form-select"
-                          value={guests}
-                          onChange={(e) => setGuests(e.target.value)}
+                          value={guestsCount}
+                          onChange={(e) => setGuestsCount(Number(e.target.value))}
                         >
-                          <option value="1 Guest, 1 Room">1 Guest, 1 Room</option>
-                          <option value="2 Guests, 1 Room">2 Guests, 1 Room</option>
-                          <option value="3 Guests, 2 Rooms">3 Guests, 2 Rooms</option>
-                          <option value="4+ Guests, Family Suite">4+ Guests, Family Suite</option>
+                          {Array.from({ length: Math.max(12, guestsCount) }, (_, idx) => idx + 1).map((n) => (
+                            <option key={n} value={n}>
+                              {n} {n === 1 ? 'Guest' : 'Guests'}
+                            </option>
+                          ))}
                         </select>
                         <Users size={18} className="form-field-icon" />
                       </div>
                     </div>
 
                     <div className="form-field">
-                      <label className="form-label">Number of Rooms</label>
+                      <label className="form-label" htmlFor="wizard-rooms-select">Number of Rooms</label>
                       <div className="form-input-wrap">
                         <select
+                          id="wizard-rooms-select"
                           className="form-select"
-                          value={roomsCount}
-                          onChange={(e) => setRoomsCount(Number(e.target.value))}
+                          value={step1Inventory.maxRooms === 0 ? 0 : Math.min(roomsCount, Math.max(1, step1Inventory.maxRooms))}
+                          disabled={step1Inventory.checkedFromDatabase && step1Inventory.maxRooms === 0}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (val >= 1) setRoomsCount(val);
+                          }}
                         >
-                          <option value={1}>1 Room</option>
-                          <option value={2}>2 Rooms</option>
-                          <option value={3}>3 Rooms</option>
+                          {step1Inventory.maxRooms === 0 ? (
+                            <option value={0}>0 Rooms Available</option>
+                          ) : (
+                            Array.from({ length: step1Inventory.maxRooms }, (_, idx) => idx + 1).map((n) => (
+                              <option key={n} value={n}>
+                                {n} {n === 1 ? 'Room' : 'Rooms'}
+                              </option>
+                            ))
+                          )}
                         </select>
                         <Bed size={18} className="form-field-icon" />
                       </div>
                     </div>
                   </div>
+
+                  {isSupabaseConfigured && step1Inventory.checkedFromDatabase && !availabilityLoading && (
+                    <div
+                      className={step1Inventory.maxRooms > 0 ? 'dates-summary-banner' : 'dates-error-banner'}
+                      style={{ marginBottom: '12px' }}
+                    >
+                      <Bed size={15} />
+                      <span>
+                        {step1Inventory.maxRooms > 0
+                          ? `Live inventory: up to ${step1Inventory.maxRooms} room(s) available for ${arrivalDate} → ${departureDate}.`
+                          : `Sold out: 0 rooms available at ${hotel.name} for ${arrivalDate} → ${departureDate}.`}
+                      </span>
+                    </div>
+                  )}
 
                   {validationErrors.dates && (
                     <div className="dates-error-banner">
@@ -1067,26 +1329,77 @@ export default function HotelBookingWizard() {
                   {/* Room Selection Radio Cards */}
                   <div className="rooms-selector-group">
                     <label className="group-label">Select Room Type</label>
+                    {availabilityInfo.checkedFromDatabase && (
+                      <div
+                        className={availabilityInfo.availableRooms > 0 ? 'dates-summary-banner' : 'dates-error-banner'}
+                        style={{ marginBottom: '12px' }}
+                      >
+                        <Clock size={15} />
+                        <span>
+                          {availabilityInfo.loading
+                            ? 'Checking live room inventory...'
+                            : availabilityInfo.availableRooms > 0
+                            ? `${availabilityInfo.availableRooms} of ${availabilityInfo.totalRooms} room(s) available in ${currentRoom.name} for your dates.`
+                            : `Sold out: 0 rooms remaining in ${currentRoom.name} for ${arrivalDate} → ${departureDate}.`}
+                        </span>
+                      </div>
+                    )}
+                    {occupancyExceeded && (
+                      <div className="dates-error-banner" style={{ marginBottom: '12px' }}>
+                        <AlertCircle size={16} />
+                        <span>
+                          Occupancy limit exceeded: {guestsCount} guest(s) selected, while {roomsCount} room(s) in{' '}
+                          {currentRoom.name} accommodate up to {totalPermittedGuests} guest(s) ({perRoomMaxGuests} per room).
+                        </span>
+                      </div>
+                    )}
+                    {perRoomMaxGuests === null && (
+                      <div className="dates-summary-banner" style={{ marginBottom: '12px' }}>
+                        <Users size={15} />
+                        <span>
+                          Maximum guest occupancy per room is not specified for {currentRoom.name} in the catalog ({guestsCount} guest(s), {roomsCount} room(s) selected).
+                        </span>
+                      </div>
+                    )}
+                    {validationErrors.room && (
+                      <div className="dates-error-banner" style={{ marginBottom: '12px' }}>
+                        <AlertCircle size={16} />
+                        <span>{validationErrors.room}</span>
+                      </div>
+                    )}
                     <div className="rooms-choice-list">
-                      {hotel.rooms?.map((rm) => (
-                        <div
-                          key={rm.id}
-                          className={`room-choice-card ${selectedRoomId === rm.id ? 'room-choice-card--active' : ''}`}
-                          onClick={() => setSelectedRoomId(rm.id)}
-                        >
-                          <img src={rm.image} alt={rm.name} className="room-choice-thumb" />
-                          <div className="room-choice-info">
-                            <h4 className="room-choice-title">{rm.name}</h4>
-                            <span className="room-choice-features">{rm.features}</span>
-                            <span className="room-choice-price">
-                              <strong>{rm.price}</strong> / night
-                            </span>
+                      {hotel.rooms?.map((rm) => {
+                        const rmKey = rm.uuid || rm.id;
+                        const rmAvail = rmKey && categoryAvailability[rmKey]?.checkedFromDatabase
+                          ? categoryAvailability[rmKey].availableRooms
+                          : null;
+                        const rmMaxGuests = Number.isFinite(Number(rm.maxGuests)) && Number(rm.maxGuests) > 0
+                          ? Number(rm.maxGuests)
+                          : null;
+                        return (
+                          <div
+                            key={rm.id}
+                            className={`room-choice-card ${selectedRoomId === rm.id ? 'room-choice-card--active' : ''}`}
+                            onClick={() => setSelectedRoomId(rm.id)}
+                          >
+                            <img src={rm.image} alt={rm.name} className="room-choice-thumb" />
+                            <div className="room-choice-info">
+                              <h4 className="room-choice-title">{rm.name}</h4>
+                              <span className="room-choice-features">
+                                {rm.features}
+                                {rmMaxGuests !== null ? ` · Max ${rmMaxGuests} guests/room` : ''}
+                                {rmAvail !== null ? ` · ${rmAvail} available` : ''}
+                              </span>
+                              <span className="room-choice-price">
+                                <strong>{rm.price}</strong> / night
+                              </span>
+                            </div>
+                            <div className="room-choice-radio">
+                              {selectedRoomId === rm.id && <Check size={14} />}
+                            </div>
                           </div>
-                          <div className="room-choice-radio">
-                            {selectedRoomId === rm.id && <Check size={14} />}
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -1259,7 +1572,10 @@ export default function HotelBookingWizard() {
                         </div>
                         <div>
                           <span className="review-sub">Total Duration:</span>
-                          <strong>{nights} Night(s) · {guests}</strong>
+                          <strong>
+                            {nights} Night(s) · {roomsCount} {roomsCount === 1 ? 'Room' : 'Rooms'} · {guestsCount}{' '}
+                            {guestsCount === 1 ? 'Guest' : 'Guests'}
+                          </strong>
                         </div>
                       </div>
                     </div>
@@ -1434,6 +1750,30 @@ export default function HotelBookingWizard() {
                     </div>
                   </div>
 
+                  {isSupabaseConfigured && !isAuthenticated && (
+                    <div
+                      className="dates-summary-banner"
+                      style={{
+                        marginTop: '16px',
+                        marginBottom: '8px',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '10px',
+                      }}
+                    >
+                      <span>
+                        Sign in to your HOTEL XPERIENCE account so your reservation is saved to your bookings and receives status alerts.
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => openAuth('signin', 'customer')}
+                      >
+                        Sign In
+                      </button>
+                    </div>
+                  )}
+
                   <div className="wizard-step-footer">
                     <button type="button" className="btn btn-outline" onClick={handlePrev} disabled={isSubmitting}>
                       <ArrowLeft size={15} /> Back
@@ -1476,7 +1816,9 @@ export default function HotelBookingWizard() {
                 <div className="sidebar-room-tag">
                   <Bed size={15} />
                   <div>
-                    <span className="room-label">Selected Category:</span>
+                    <span className="room-label">
+                      Selected Category · {roomsCount} {roomsCount === 1 ? 'Room' : 'Rooms'} · {guestsCount} {guestsCount === 1 ? 'Guest' : 'Guests'}:
+                    </span>
                     <strong>{currentRoom.name}</strong>
                   </div>
                 </div>

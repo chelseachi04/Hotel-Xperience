@@ -1,103 +1,215 @@
-import { STORAGE_KEYS } from './storageKeys';
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
 import { emailService } from './emailService';
 
+/**
+ * Safety gate: must remain `false` until production has applied
+ * `supabase/migrations/20261204000004_harden_admin_approval_and_audit_security.sql`
+ * (inventory-free approval, NULL rating/starting_rate, unpublished draft default).
+ */
+export const SAFE_APPROVAL_MIGRATION_004_APPLIED = false;
+
+export const VALID_HOTEL_CATEGORIES = [
+  'Resort',
+  'Luxury',
+  'Boutique',
+  'Eco-Lodge',
+  'Hotel',
+  'Apartment',
+  'Standard',
+];
+
 export const applicationService = {
   /**
-   * Fetch all hotel applications.
-   * If Supabase is configured and caller has access, queries public.hotel_applications.
-   * Falls back to localStorage cache if network is unavailable.
+   * Fetch all hotel applications authoritatively from public.hotel_applications.
+   * Propagates database/RLS errors visibly rather than returning stale local cache.
    */
   async getApplicationsAsync() {
-    if (isSupabaseConfigured) {
-      try {
-        const { data, error } = await supabase
-          .from('hotel_applications')
-          .select('*')
-          .order('created_at', { ascending: false });
-
-        if (!error && Array.isArray(data)) {
-          // Normalize DB columns to frontend expected model
-          const normalized = data.map((item) => ({
-            id: item.id,
-            referenceNumber: item.reference_code || item.reference_number || item.id,
-            name: item.name,
-            slug: item.name ? item.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') : '',
-            ownerName: item.owner_name,
-            applicantRole: item.applicant_role || 'owner',
-            applicantUserId: item.applicant_user_id,
-            contactEmail: item.contact_email,
-            contactPhone: item.contact_phone,
-            alternativePhone: item.alternative_phone || '',
-            preferredContactMethod: item.preferred_contact_method || 'email',
-            area: item.area,
-            address: item.address,
-            nearbyLandmark: item.nearby_landmark || '',
-            googleMapsUrl: item.google_maps_url || '',
-            locationNotes: item.location_notes || '',
-            category: item.category,
-            yearEstablished: item.year_established || '',
-            businessRegStatus: item.business_reg_status || 'unregistered',
-            businessRegNumber: item.business_reg_number || '',
-            website: item.website || '',
-            startingRate: Number(item.starting_rate) || 0,
-            totalRooms: Number(item.total_rooms) || 1,
-            roomTypesOverview: item.room_types_overview || '',
-            facilities: item.facilities || [],
-            additionalServicesNotes: item.additional_services_notes || '',
-            documents: item.verification_documents ? JSON.stringify(item.verification_documents) : '',
-            businessRegDoc: item.business_reg_doc,
-            operatingPermitDoc: item.operating_permit_doc,
-            fireSafetyDoc: item.fire_safety_doc,
-            proofOfOwnershipDoc: item.proof_of_ownership_doc,
-            description: item.description,
-            status: item.status || 'pending',
-            submittedAt: item.created_at,
-            reviewedAt: item.reviewed_at,
-            reviewedBy: item.reviewed_by,
-            feedback: item.feedback || '',
-            createdHotelId: item.created_hotel_id,
-          }));
-
-          // Cache in local storage for fast offline resilience
-          try {
-            localStorage.setItem(STORAGE_KEYS.ADMIN_APPLICATIONS, JSON.stringify(normalized));
-          } catch { /* noop */ }
-
-          return normalized;
-        } else if (error) {
-          console.warn('Supabase hotel_applications query warning:', error.message);
-        }
-      } catch (err) {
-        console.warn('getApplicationsAsync network error, using cached storage:', err);
-      }
+    if (!isSupabaseConfigured) {
+      throw new Error('Supabase is not configured.');
     }
 
-    return this.getApplications();
+    const { data, error } = await supabase
+      .from('hotel_applications')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      throw new Error(error.message || 'Failed to load hotel applications.');
+    }
+
+    return (Array.isArray(data) ? data : []).map((item) => ({
+      id: item.id,
+      referenceNumber: item.reference_code || item.reference_number || item.id,
+      name: item.name,
+      slug: item.slug || '',
+      ownerName: item.owner_name,
+      applicantRole: item.applicant_role || null,
+      applicantUserId: item.applicant_user_id || null,
+      contactEmail: item.contact_email,
+      contactPhone: item.contact_phone,
+      alternativePhone: item.alternative_phone || '',
+      preferredContactMethod: item.preferred_contact_method || 'email',
+      area: item.area,
+      address: item.address || '',
+      nearbyLandmark: item.nearby_landmark || '',
+      googleMapsUrl: item.google_maps_url || '',
+      locationNotes: item.location_notes || '',
+      category: item.category,
+      yearEstablished: item.year_established || '',
+      businessRegStatus: item.business_reg_status || '',
+      businessRegNumber: item.business_reg_number || '',
+      website: item.website || '',
+      startingRate:
+        item.starting_rate !== null && item.starting_rate !== undefined && Number(item.starting_rate) > 0
+          ? Number(item.starting_rate)
+          : null,
+      totalRooms:
+        item.total_rooms !== null && item.total_rooms !== undefined && Number(item.total_rooms) > 0
+          ? Number(item.total_rooms)
+          : null,
+      roomTypesOverview: item.room_types_overview || '',
+      facilities: Array.isArray(item.facilities) ? item.facilities : [],
+      additionalServicesNotes: item.additional_services_notes || '',
+      businessRegDoc: item.business_reg_doc || null,
+      operatingPermitDoc: item.operating_permit_doc || null,
+      fireSafetyDoc: item.fire_safety_doc || null,
+      proofOfOwnershipDoc: item.proof_of_ownership_doc || null,
+      description: item.description || '',
+      status: item.status || 'pending',
+      submittedAt: item.submitted_at || item.created_at,
+      reviewedAt: item.reviewed_at || null,
+      reviewedBy: item.reviewed_by || null,
+      feedback: item.feedback || '',
+      createdHotelId: item.created_hotel_id || null,
+    }));
   },
 
   /**
-   * Synchronous fallback getter
+   * Generate a short-lived signed URL for a private document stored in the `hotel-documents` bucket.
+   */
+  async getDocumentSignedUrlAsync(filePath, expiresInSeconds = 300) {
+    if (!filePath || typeof filePath !== 'string') {
+      throw new Error('Document storage path is missing.');
+    }
+    const cleanPath = filePath.trim();
+    if (/^https?:\/\//i.test(cleanPath)) {
+      return cleanPath;
+    }
+    if (!isSupabaseConfigured) {
+      throw new Error('Supabase is not configured.');
+    }
+
+    const { data, error } = await supabase.storage
+      .from('hotel-documents')
+      .createSignedUrl(cleanPath, expiresInSeconds);
+
+    if (error || !data?.signedUrl) {
+      throw new Error(error?.message || 'Unable to generate secure signed URL for document.');
+    }
+    return data.signedUrl;
+  },
+
+  /**
+   * Legacy synchronous accessor retained as empty stub (no localStorage source of truth).
    */
   getApplications() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEYS.ADMIN_APPLICATIONS);
-      return raw ? JSON.parse(raw) : [];
-    } catch {
-      return [];
-    }
+    return [];
   },
 
   /**
    * Submit a new hotel listing application.
-   * Persists directly to Supabase public.hotel_applications and triggers email acknowledgment.
+   * Requires an active authenticated Supabase session and derives applicant_user_id
+   * strictly from the authenticated user. Persists only genuine submitted data.
    */
-  async submitApplicationAsync(formData, authenticatedUser = null) {
-    if (!formData.name?.trim()) throw new Error('Official hotel name is required.');
-    if (!formData.ownerName?.trim()) throw new Error('Manager / contact person name is required.');
-    if (!formData.contactPhone?.trim()) throw new Error('Manager WhatsApp phone is required.');
+  async submitApplicationAsync(formData) {
+    if (!isSupabaseConfigured) {
+      throw new Error('Application submission requires a configured Supabase backend.');
+    }
 
-    // Generate unique persistent application reference: APP-YYYY-XXXX
+    const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+    if (sessionErr || !sessionData?.session) {
+      throw new Error('Authentication required. Please verify your email and sign in before submitting a hotel application.');
+    }
+
+    const { data: userData, error: userErr } = await supabase.auth.getUser();
+    const authUser = userData?.user;
+    if (userErr || !authUser?.id) {
+      throw new Error('Active authenticated session could not be verified. Please sign in again.');
+    }
+
+    const cleanHotelName = (formData.name || '').trim();
+    const cleanOwnerName = (formData.ownerName || '').trim();
+    const cleanPhone = (formData.contactPhone || '').trim();
+    const cleanArea =
+      formData.area && formData.area !== 'Select Property Location' ? formData.area.trim() : '';
+    const cleanAddress = (formData.address || '').trim();
+    const cleanCategory = (formData.category || '').trim();
+    const cleanDescription = (formData.description || '').trim() || null;
+
+    if (!cleanHotelName) throw new Error('Official hotel / lodge name is required.');
+    if (!cleanOwnerName) throw new Error('Manager / contact person name is required.');
+    if (!cleanPhone) throw new Error('Manager WhatsApp / phone number is required.');
+    if (!cleanArea) throw new Error('Property area / location is required.');
+    if (!cleanAddress) throw new Error('Property street address is required.');
+
+    if (!VALID_HOTEL_CATEGORIES.includes(cleanCategory)) {
+      throw new Error(
+        `Unsupported hotel category "${cleanCategory || 'empty'}". Supported categories: ${VALID_HOTEL_CATEGORIES.join(', ')}.`
+      );
+    }
+
+    const rawRoomsStr = String(formData.totalRooms ?? '').trim();
+    const parsedRooms = Number(rawRoomsStr);
+    if (!rawRoomsStr || !Number.isInteger(parsedRooms) || parsedRooms < 1) {
+      throw new Error('Total rooms available must be a whole number of at least 1.');
+    }
+
+    const rawRateStr = String(formData.startingRate ?? '').replace(/,/g, '').trim();
+    let parsedRate = null;
+    if (rawRateStr !== '') {
+      const cleanedRate = Number(rawRateStr.replace(/[^0-9.]/g, ''));
+      if (!Number.isFinite(cleanedRate) || cleanedRate <= 0) {
+        throw new Error('Starting nightly rate must be a positive amount in ₦, or leave blank if not yet configured.');
+      }
+      parsedRate = cleanedRate;
+    }
+
+    const safeContactEmail = (formData.contactEmail || authUser.email || '').trim().toLowerCase();
+    if (!safeContactEmail || !/\S+@\S+\.\S+/.test(safeContactEmail)) {
+      throw new Error('A valid contact email address from your authenticated account is required.');
+    }
+
+    const derivedSlug = cleanHotelName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    if (!derivedSlug) {
+      throw new Error('Hotel name must contain alphanumeric characters to generate a valid identifier.');
+    }
+
+    // Check for duplicate pending applications by the same authenticated applicant
+    const { data: existingPending, error: dupErr } = await supabase
+      .from('hotel_applications')
+      .select('id, name, slug')
+      .eq('applicant_user_id', authUser.id)
+      .eq('status', 'pending');
+
+    if (dupErr) {
+      throw new Error(dupErr.message || 'Unable to verify existing pending applications.');
+    }
+
+    const duplicateMatch = (existingPending || []).find(
+      (app) =>
+        (app.slug && app.slug.toLowerCase() === derivedSlug) ||
+        (app.name && app.name.trim().toLowerCase() === cleanHotelName.toLowerCase())
+    );
+    if (duplicateMatch) {
+      throw new Error(
+        `You already have a pending application for "${duplicateMatch.name}" under administrator review.`
+      );
+    }
+
+    // Generate unique application reference: APP-YYYY-XXXX
     const year = new Date().getFullYear();
     const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
     let code = '';
@@ -106,106 +218,60 @@ export const applicationService = {
     }
     const referenceNumber = `APP-${year}-${code}`;
 
-    const applicantUserId = authenticatedUser?.id || null;
-    const cleanHotelName = formData.name.trim();
-    const cleanPhone = formData.contactPhone.trim();
-    const cleanArea = formData.area && formData.area !== 'Select Property Location' ? formData.area.trim() : 'Abraka Town Center';
-    const cleanCategory = formData.category?.trim() || 'Standard Hotel / Lodge';
-    
-    // Parse starting rate from string like "₦35,000" or "35000"
-    const parsedRate = Number(String(formData.startingRate || '').replace(/[^0-9.]/g, '')) || 35000;
-    const parsedRooms = Number(String(formData.totalRooms || '').replace(/[^0-9]/g, '')) || 16;
-
-    // Contact email fallback for schema compliance
-    const safeContactEmail = (
-      formData.contactEmail ||
-      authenticatedUser?.email ||
-      `${cleanHotelName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'hotel'}@hotelxperience-partner.ng`
-    ).trim().toLowerCase();
-
-    const derivedSlug = cleanHotelName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `hotel-app-${Date.now()}`;
-    const safeAddress = formData.address?.trim() || `${cleanHotelName}, ${cleanArea}, Abraka, Delta State`;
-    const safeDescription = formData.description?.trim() || `${cleanHotelName} - Initial registration in ${cleanArea}. Managed by ${formData.ownerName.trim()}.`;
-
     const recordToInsert = {
       reference_code: referenceNumber,
       reference_number: referenceNumber,
       slug: derivedSlug,
-      applicant_user_id: applicantUserId,
+      applicant_user_id: authUser.id,
       name: cleanHotelName,
-      owner_name: formData.ownerName.trim(),
-      applicant_role: formData.applicantRole || 'manager',
+      owner_name: cleanOwnerName,
+      applicant_role: (formData.applicantRole || 'hotel_manager').trim(),
       contact_email: safeContactEmail,
       contact_phone: cleanPhone,
       alternative_phone: formData.alternativePhone?.trim() || null,
       preferred_contact_method: 'phone',
       is_authorized: true,
       area: cleanArea,
-      address: safeAddress,
+      address: cleanAddress,
       nearby_landmark: formData.nearbyLandmark?.trim() || null,
       google_maps_url: formData.googleMapsUrl?.trim() || null,
       location_notes: formData.locationNotes?.trim() || null,
       category: cleanCategory,
-      year_established: null,
-      business_reg_status: 'unregistered',
-      business_reg_number: null,
-      website: null,
+      year_established: formData.yearEstablished?.trim() || null,
+      business_reg_status: formData.businessRegStatus || 'unregistered',
+      business_reg_number: formData.businessRegNumber?.trim() || null,
+      website: formData.website?.trim() || null,
       starting_rate: parsedRate,
       total_rooms: parsedRooms,
-      room_types_overview: null,
+      room_types_overview: formData.roomTypesOverview?.trim() || null,
       facilities: Array.isArray(formData.facilities) ? formData.facilities : [],
-      additional_services_notes: null,
-      business_reg_doc: null,
-      operating_permit_doc: null,
+      additional_services_notes: formData.additionalServicesNotes?.trim() || null,
+      business_reg_doc: formData.businessRegDoc || null,
+      operating_permit_doc: formData.operatingPermitDoc || null,
       fire_safety_doc: formData.fireSafetyDoc || null,
-      proof_of_ownership_doc: null,
-      description: safeDescription,
+      proof_of_ownership_doc: formData.proofOfOwnershipDoc || null,
+      description: cleanDescription,
       declaration_agreed: true,
       status: 'pending',
     };
 
-    let savedRecord = null;
+    const { data: savedRecord, error: insertErr } = await supabase
+      .from('hotel_applications')
+      .insert(recordToInsert)
+      .select('*')
+      .single();
 
-    if (isSupabaseConfigured) {
-      try {
-        const { data, error } = await supabase
-          .from('hotel_applications')
-          .insert(recordToInsert)
-          .select('*')
-          .single();
-
-        if (error) {
-          console.warn('Notice: hotel_applications insert warning (using resilient local caching):', error.message);
-          savedRecord = {
-            id: `app-${Date.now()}`,
-            ...recordToInsert,
-            created_at: new Date().toISOString(),
-          };
-        } else {
-          savedRecord = data;
-        }
-      } catch (insertErr) {
-        console.warn('Notice: insert exception, saving to local state:', insertErr);
-        savedRecord = {
-          id: `app-${Date.now()}`,
-          ...recordToInsert,
-          created_at: new Date().toISOString(),
-        };
-      }
-    } else {
-      // Local fallback with simulated UUID
-      savedRecord = {
-        id: `local-app-${Date.now()}`,
-        ...recordToInsert,
-        created_at: new Date().toISOString(),
-      };
+    if (insertErr || !savedRecord) {
+      throw new Error(
+        insertErr?.message || 'Could not submit hotel application to the database. Please verify your details and try again.'
+      );
     }
 
-    // Normalized application object for state
     const normalizedApp = {
       id: savedRecord.id,
-      referenceNumber: savedRecord.reference_number || referenceNumber,
+      referenceNumber: savedRecord.reference_number || savedRecord.reference_code || referenceNumber,
       name: savedRecord.name,
+      slug: savedRecord.slug || derivedSlug,
       ownerName: savedRecord.owner_name,
       applicantRole: savedRecord.applicant_role,
       applicantUserId: savedRecord.applicant_user_id,
@@ -223,7 +289,10 @@ export const applicationService = {
       businessRegStatus: savedRecord.business_reg_status,
       businessRegNumber: savedRecord.business_reg_number,
       website: savedRecord.website,
-      startingRate: Number(savedRecord.starting_rate),
+      startingRate:
+        savedRecord.starting_rate !== null && savedRecord.starting_rate !== undefined && Number(savedRecord.starting_rate) > 0
+          ? Number(savedRecord.starting_rate)
+          : null,
       totalRooms: Number(savedRecord.total_rooms),
       roomTypesOverview: savedRecord.room_types_overview,
       facilities: savedRecord.facilities || [],
@@ -238,283 +307,151 @@ export const applicationService = {
       feedback: savedRecord.feedback || '',
     };
 
-    // Update local cache
-    const current = this.getApplications();
-    const updated = [normalizedApp, ...current.filter((a) => a.id !== normalizedApp.id)];
-    try {
-      localStorage.setItem(STORAGE_KEYS.ADMIN_APPLICATIONS, JSON.stringify(updated));
-      window.dispatchEvent(new Event('storage'));
-    } catch { /* noop */ }
-
     // Trigger acknowledgement email (async, non-blocking)
-    emailService.sendApplicationSubmittedEmail({
-      applicationId: normalizedApp.id,
-      toEmail: normalizedApp.contactEmail,
-      recipientName: normalizedApp.ownerName,
-      hotelName: normalizedApp.name,
-      referenceNumber: normalizedApp.referenceNumber,
-    }).catch((e) => console.warn('Email acknowledgment error:', e));
+    emailService
+      .sendApplicationSubmittedEmail({
+        applicationId: normalizedApp.id,
+        toEmail: normalizedApp.contactEmail,
+        recipientName: normalizedApp.ownerName,
+        hotelName: normalizedApp.name,
+        referenceNumber: normalizedApp.referenceNumber,
+      })
+      .catch((e) => console.warn('Email acknowledgment error:', e));
 
     return normalizedApp;
   },
 
   /**
-   * Approve a hotel application atomically.
-   * Updates profile role to manager, sets application status to approved, assigns hotel, and sends notification email.
+   * Approve a hotel application exclusively via the atomic database RPC `approve_hotel_application`.
+   * Blocked unless migration 20261204000004 (inventory-free approval) is applied.
    */
-  async approveApplicationAsync(applicationId, adminFeedback = '') {
+  async approveApplicationAsync(
+    applicationId,
+    adminFeedback = '',
+    applicationContext = null,
+    options = {}
+  ) {
+    if (!SAFE_APPROVAL_MIGRATION_004_APPLIED && options?.migration004Verified !== true) {
+      throw new Error(
+        'Hotel approval is blocked until migration 20261204000004_harden_admin_approval_and_audit_security.sql is applied to production.'
+      );
+    }
     if (!applicationId) throw new Error('Application ID is required.');
-
-    let result = null;
-    let appRow = null;
-
-    if (isSupabaseConfigured) {
-      try {
-        const { data: appData } = await supabase
-          .from('hotel_applications')
-          .select('*')
-          .eq('id', applicationId)
-          .maybeSingle();
-        appRow = appData;
-      } catch (err) {
-        console.warn('Could not pre-fetch application row:', err);
-      }
-
-      // 1. Invoke atomic database RPC procedure to provision property
-      try {
-        const { data, error } = await supabase.rpc('approve_hotel_application', {
-          p_application_id: applicationId,
-          p_admin_feedback: adminFeedback || 'Approved and published to HOTEL XPERIENCE catalog.',
-        });
-
-        if (error) {
-          console.warn('approve_hotel_application RPC notice:', error.message);
-        } else {
-          result = data;
-        }
-      } catch (rpcErr) {
-        console.warn('RPC invocation error:', rpcErr);
-      }
-
-      // 2. Authoritative Database Updates:
-      // a. Update profiles.role to 'manager' (with fallback to 'hotel_manager' if check constraint is legacy)
-      const applicantUserId = appRow?.applicant_user_id;
-      const contactEmail = appRow?.contact_email;
-
-      if (applicantUserId) {
-        const { error: roleErr } = await supabase
-          .from('profiles')
-          .update({ role: 'manager' })
-          .eq('id', applicantUserId);
-
-        if (roleErr) {
-          await supabase
-            .from('profiles')
-            .update({ role: 'hotel_manager' })
-            .eq('id', applicantUserId);
-        }
-      } else if (contactEmail) {
-        const { error: roleErr } = await supabase
-          .from('profiles')
-          .update({ role: 'manager' })
-          .ilike('email', contactEmail);
-
-        if (roleErr) {
-          await supabase
-            .from('profiles')
-            .update({ role: 'hotel_manager' })
-            .ilike('email', contactEmail);
-        }
-      }
-
-      // b. Ensure hotel_applications record is set to 'approved'
-      try {
-        await supabase
-          .from('hotel_applications')
-          .update({
-            status: 'approved',
-            feedback: adminFeedback || 'Approved and published to live catalog.',
-            reviewed_at: new Date().toISOString(),
-          })
-          .eq('id', applicationId);
-      } catch (updErr) {
-        console.warn('hotel_applications update notice:', updErr);
-      }
-    } else {
-      result = {
-        success: true,
-        message: 'Application approved (offline mode).',
-        hotelId: `local-hotel-${Date.now()}`,
-        status: 'approved',
-      };
+    if (!isSupabaseConfigured) {
+      throw new Error('Supabase is not configured. Admin approval requires a live database connection.');
     }
 
-    // Refresh application status in local cache
-    const current = this.getApplications();
-    const target = current.find((a) => a.id === applicationId);
-    const updated = current.map((a) =>
-      a.id === applicationId
-        ? {
-            ...a,
-            status: 'approved',
-            reviewedAt: new Date().toISOString(),
-            feedback: adminFeedback,
-            createdHotelId: result?.hotelId || a.createdHotelId,
-          }
-        : a
-    );
-    try {
-      localStorage.setItem(STORAGE_KEYS.ADMIN_APPLICATIONS, JSON.stringify(updated));
-      window.dispatchEvent(new Event('storage'));
-    } catch { /* noop */ }
+    const { data, error } = await supabase.rpc('approve_hotel_application', {
+      p_application_id: applicationId,
+      p_admin_feedback: (adminFeedback || '').trim(),
+    });
 
-    // 3. Send Official Approval Email Notification to manager's registered email
-    const recipientEmail = appRow?.contact_email || target?.contactEmail;
-    const recipientName = appRow?.owner_name || target?.ownerName || 'Property Manager';
-    const hotelName = appRow?.name || target?.name || 'Your Hotel';
+    if (error) {
+      throw new Error(error.message || 'Failed to approve hotel application.');
+    }
+    if (data && data.success === false) {
+      throw new Error(data.message || 'Application approval was rejected by the database.');
+    }
+
+    const recipientEmail = applicationContext?.contactEmail;
+    const recipientName = applicationContext?.ownerName || 'Property Manager';
+    const hotelName = applicationContext?.name || 'Your Hotel';
+    let emailDispatched = false;
+    let emailWarning = null;
 
     if (recipientEmail) {
       const baseOrigin =
         typeof window !== 'undefined' && window.location?.origin
           ? window.location.origin
           : 'http://localhost:5173';
-      emailService.sendApplicationApprovedEmail({
-        applicationId,
-        toEmail: recipientEmail,
-        recipientName,
-        hotelName,
-        signinUrl: `${baseOrigin}/signin`,
-      }).catch((e) => console.warn('Email notification error:', e));
+      try {
+        const emailResult = await emailService.sendApplicationApprovedEmail({
+          applicationId,
+          toEmail: recipientEmail,
+          recipientName,
+          hotelName,
+          signinUrl: `${baseOrigin}/signin`,
+        });
+        emailDispatched = Boolean(emailResult?.success);
+        if (!emailDispatched && emailResult?.message) {
+          emailWarning = emailResult.message;
+        }
+      } catch (e) {
+        emailWarning = e?.message || 'Approval email could not be sent.';
+      }
     }
 
-    return result || { success: true, status: 'approved' };
+    return {
+      ...(data && typeof data === 'object' ? data : {}),
+      success: true,
+      status: data?.status || 'approved',
+      emailDispatched,
+      emailWarning,
+    };
   },
 
   /**
-   * Reject a hotel application.
-   * Updates application status to 'rejected' and dispatches notification email.
+   * Decline a hotel application exclusively via the database RPC `reject_hotel_application`.
+   * Canonical declined status is 'declined'.
    */
-  async rejectApplicationAsync(applicationId, reason = '') {
+  async rejectApplicationAsync(applicationId, reason = '', applicationContext = null) {
     if (!applicationId) throw new Error('Application ID is required.');
-
-    let appRow = null;
-
-    if (isSupabaseConfigured) {
-      try {
-        const { data: appData } = await supabase
-          .from('hotel_applications')
-          .select('*')
-          .eq('id', applicationId)
-          .maybeSingle();
-        appRow = appData;
-      } catch (err) {
-        console.warn('Could not pre-fetch application row:', err);
-      }
-
-      // 1. Update database record: set status to 'rejected' (falling back to 'declined' if check constraint requires)
-      let updateError = null;
-      try {
-        const { error } = await supabase
-          .from('hotel_applications')
-          .update({
-            status: 'rejected',
-            feedback: reason || 'Application requirements not met at this time.',
-            reviewed_at: new Date().toISOString(),
-          })
-          .eq('id', applicationId);
-        updateError = error;
-      } catch (err) {
-        updateError = err;
-      }
-
-      if (updateError) {
-        // Fallback to 'declined' or RPC if constraint is legacy
-        try {
-          await supabase
-            .from('hotel_applications')
-            .update({
-              status: 'declined',
-              feedback: reason || 'Application requirements not met at this time.',
-              reviewed_at: new Date().toISOString(),
-            })
-            .eq('id', applicationId);
-        } catch {}
-
-        try {
-          await supabase.rpc('reject_hotel_application', {
-            p_application_id: applicationId,
-            p_reason: reason || 'Application requirements not met at this time.',
-          });
-        } catch {}
-      }
+    if (!isSupabaseConfigured) {
+      throw new Error('Supabase is not configured. Declining applications requires a live database connection.');
     }
 
-    // Refresh cache
-    const current = this.getApplications();
-    const target = current.find((a) => a.id === applicationId);
-    const updated = current.map((a) =>
-      a.id === applicationId
-        ? {
-            ...a,
-            status: 'rejected',
-            reviewedAt: new Date().toISOString(),
-            feedback: reason,
-          }
-        : a
-    );
-    try {
-      localStorage.setItem(STORAGE_KEYS.ADMIN_APPLICATIONS, JSON.stringify(updated));
-      window.dispatchEvent(new Event('storage'));
-    } catch { /* noop */ }
+    const trimmedReason =
+      (reason || '').trim() || 'Application does not meet current verification requirements.';
 
-    // 2. Send Rejection Email Notification
-    const recipientEmail = appRow?.contact_email || target?.contactEmail;
-    const recipientName = appRow?.owner_name || target?.ownerName || 'Property Applicant';
-    const hotelName = appRow?.name || target?.name || 'Your Hotel';
+    const { data, error } = await supabase.rpc('reject_hotel_application', {
+      p_application_id: applicationId,
+      p_reason: trimmedReason,
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Failed to decline hotel application.');
+    }
+    if (data && data.success === false) {
+      throw new Error(data.message || 'Application decline was rejected by the database.');
+    }
+
+    const recipientEmail = applicationContext?.contactEmail;
+    const recipientName = applicationContext?.ownerName || 'Property Applicant';
+    const hotelName = applicationContext?.name || 'Your Hotel';
+    let emailDispatched = false;
+    let emailWarning = null;
 
     if (recipientEmail) {
-      emailService.sendApplicationRejectedEmail({
-        applicationId,
-        toEmail: recipientEmail,
-        recipientName,
-        hotelName,
-        reason,
-      }).catch((e) => console.warn('Email notification error:', e));
+      try {
+        const emailResult = await emailService.sendApplicationRejectedEmail({
+          applicationId,
+          toEmail: recipientEmail,
+          recipientName,
+          hotelName,
+          reason: trimmedReason,
+        });
+        emailDispatched = Boolean(emailResult?.success);
+        if (!emailDispatched && emailResult?.message) {
+          emailWarning = emailResult.message;
+        }
+      } catch (e) {
+        emailWarning = e?.message || 'Decline notification email could not be sent.';
+      }
     }
 
-    return { success: true, status: 'rejected' };
+    return {
+      ...(data && typeof data === 'object' ? data : {}),
+      success: true,
+      status: data?.status || 'declined',
+      emailDispatched,
+      emailWarning,
+    };
   },
 
   /**
-   * Legacy sync adapter
+   * Legacy sync submission disabled — authenticated Supabase submission is mandatory.
    */
-  submitApplication(formData) {
-    const year = new Date().getFullYear();
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    const ref = `APP-${year}-${randomSuffix}`;
-    const newApp = {
-      id: ref,
-      referenceNumber: ref,
-      name: formData.name.trim(),
-      ownerName: formData.ownerName.trim(),
-      contactEmail: formData.contactEmail.trim().toLowerCase(),
-      contactPhone: formData.contactPhone.trim(),
-      area: formData.area || 'Town Centre',
-      address: formData.address?.trim() || `${formData.name}, Abraka`,
-      category: formData.category || 'Hotel',
-      startingRate: Number(formData.startingRate) || 40000,
-      totalRooms: Number(formData.totalRooms) || 10,
-      description: formData.description?.trim() || '',
-      status: 'pending',
-      submittedAt: new Date().toISOString(),
-    };
-
-    const current = this.getApplications();
-    const updated = [newApp, ...current];
-    try {
-      localStorage.setItem(STORAGE_KEYS.ADMIN_APPLICATIONS, JSON.stringify(updated));
-      window.dispatchEvent(new Event('storage'));
-    } catch { /* noop */ }
-    return newApp;
+  submitApplication() {
+    throw new Error('Authentication required. Use submitApplicationAsync() with a verified Supabase session.');
   },
 };

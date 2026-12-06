@@ -1,0 +1,172 @@
+.guard-restricted-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at top right, rgba(184, 164, 106, 0.14), transparent 45%),
+    linear-gradient(155deg, #f8f7f1 0%, #edeadd 100%);
+  padding: 24px 16px 96px;
+  font-family: var(--font-sans, 'Plus Jakarta Sans', system-ui, sans-serif);
+}
+
+:root[data-theme='dark'] .guard-restricted-page {
+  background: radial-gradient(circle at top right, rgba(201, 178, 111, 0.12), transparent 45%),
+    linear-gradient(155deg, #0f1512 0%, #15211b 100%);
+}
+
+.guard-restricted-card {
+  max-width: 500px;
+  width: 100%;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-light-border, #e2e0d4);
+  border-radius: 20px;
+  box-shadow: 0 20px 50px rgba(20, 36, 28, 0.1);
+  padding: 40px 32px 34px;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+
+:root[data-theme='dark'] .guard-restricted-card {
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45);
+}
+
+.guard-restricted-accent {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--color-forest, #244638) 0%, var(--color-gold, #b8a46a) 100%);
+}
+
+.guard-restricted-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 20px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-gold, #b8a46a);
+}
+
+.guard-restricted-brand-img {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.guard-restricted-icon {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  margin: 0 auto 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(36, 70, 56, 0.08);
+  border: 1.5px solid rgba(184, 164, 106, 0.4);
+  color: var(--color-forest, #244638);
+}
+
+:root[data-theme='dark'] .guard-restricted-icon {
+  background: rgba(123, 186, 150, 0.12);
+  border-color: rgba(201, 178, 111, 0.4);
+  color: #8fd3ad;
+}
+
+.guard-restricted-code {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-forest, #244638);
+  background: rgba(36, 70, 56, 0.08);
+  padding: 4px 12px;
+  border-radius: 999px;
+  margin-bottom: 12px;
+}
+
+:root[data-theme='dark'] .guard-restricted-code {
+  color: #8fd3ad;
+  background: rgba(123, 186, 150, 0.14);
+}
+
+.guard-restricted-title {
+  font-family: var(--font-serif, 'Cormorant Garamond', Georgia, serif);
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--color-charcoal, #292c26);
+  line-height: 1.15;
+  margin: 0 0 12px;
+}
+
+.guard-restricted-desc {
+  font-size: 14.5px;
+  color: var(--color-warm-gray, #6b6b60);
+  line-height: 1.65;
+  margin: 0 0 28px;
+}
+
+.guard-restricted-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.guard-restricted-btn {
+  width: 100%;
+  padding: 13px 20px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.15s ease;
+}
+
+.guard-restricted-btn--primary {
+  background: var(--color-forest, #244638);
+  color: #ffffff;
+  border: 1px solid var(--color-forest, #244638);
+}
+
+.guard-restricted-btn--primary:hover {
+  background: var(--color-forest-light, #2d5745);
+  transform: translateY(-1px);
+}
+
+.guard-restricted-btn--secondary {
+  background: transparent;
+  color: var(--color-charcoal, #292c26);
+  border: 1px solid var(--color-light-border, #e2e0d4);
+}
+
+.guard-restricted-btn--secondary:hover {
+  border-color: var(--color-gold, #b8a46a);
+  background: rgba(184, 164, 106, 0.08);
+}
+
+@media (max-width: 480px) {
+  .guard-restricted-card {
+    padding: 32px 20px 26px;
+    border-radius: 16px;
+  }
+
+  .guard-restricted-title {
+    font-size: 27px;
+  }
+
+  .guard-restricted-desc {
+    font-size: 13.5px;
+  }
+}

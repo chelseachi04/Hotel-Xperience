@@ -5,12 +5,15 @@ import {
   LogOut, ArrowUpRight, KeyRound, ChevronRight, Printer,
   Calendar, MapPin, Users, ArrowRight, Home as HomeIcon,
   User, Mail, Phone, Lock, Trash2, AlertTriangle, CheckCircle2,
-  X, ShieldCheck, Star, Menu, Building2, Loader2, RotateCcw
+  X, ShieldCheck, Star, Menu, Building2, Loader2, RotateCcw,
+  Sparkles, BellRing, Camera
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { ACCOUNT_LIFECYCLE_EDGE_FN_DEPLOYED } from '../../services/userService';
 import { useNotifications } from '../../context/NotificationContext';
 import { sampleHotels, useHotels } from '../../data/hotels';
 import { bookingService, getHotelLocalDate } from '../../services/bookingService';
+import { isSupabaseConfigured } from '../../lib/supabaseClient';
 import ThemeToggle from '../../components/ThemeToggle';
 import logoImg from '../../assets/logo.jpg';
 import './CustomerDashboard.css';
@@ -42,10 +45,9 @@ export default function CustomerDashboard() {
     toggleFavorite,
     removeFavorite,
     isFavorite,
-    switchRole,
   } = useAuth();
 
-  const { bookings, notifications, unreadCount, markAllAsRead } = useNotifications();
+  const { notifications, unreadCount, markAllAsRead, refreshNotifications, setActiveReceipt } = useNotifications();
   const navigate = useNavigate();
   const { tab } = useParams();
 
@@ -57,7 +59,8 @@ export default function CustomerDashboard() {
   }, [userRole, navigate]);
 
   // Active section state synced with optional route param
-  const [activeSection, setActiveSection] = useState(tab || 'overview');
+  const normalizedInitialTab = tab === 'settings' ? 'profile' : (tab || 'overview');
+  const [activeSection, setActiveSection] = useState(normalizedInitialTab);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Profile editing state
@@ -66,6 +69,15 @@ export default function CustomerDashboard() {
   const [profilePhone, setProfilePhone] = useState('');
   const [profileFeedback, setProfileFeedback] = useState(null);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
+
+  // Notification preferences state (synced to Supabase Auth user_metadata)
+  const [notifPrefs, setNotifPrefs] = useState({
+    bookingConfirmations: true,
+    statusUpdates: true,
+    accountSecurity: true,
+  });
+  const [notifPrefsFeedback, setNotifPrefsFeedback] = useState(null);
+  const [isSavingNotifPrefs, setIsSavingNotifPrefs] = useState(false);
 
   // Password change state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -81,8 +93,9 @@ export default function CustomerDashboard() {
 
   // Sync route param with active section
   useEffect(() => {
-    if (tab && ['overview', 'bookings', 'saved', 'profile', 'notifications', 'help'].includes(tab)) {
-      setActiveSection(tab);
+    const resolvedTab = tab === 'settings' ? 'profile' : tab;
+    if (resolvedTab && ['overview', 'bookings', 'saved', 'profile', 'notifications', 'help'].includes(resolvedTab)) {
+      setActiveSection(resolvedTab);
     } else if (!tab) {
       setActiveSection('overview');
     }
@@ -94,6 +107,13 @@ export default function CustomerDashboard() {
       setProfileName(currentUser.fullName || '');
       setProfileEmail(currentUser.email || '');
       setProfilePhone(currentUser.phone || '');
+      if (currentUser.notificationPreferences) {
+        setNotifPrefs({
+          bookingConfirmations: currentUser.notificationPreferences.bookingConfirmations ?? true,
+          statusUpdates: currentUser.notificationPreferences.statusUpdates ?? true,
+          accountSecurity: currentUser.notificationPreferences.accountSecurity ?? true,
+        });
+      }
     }
   }, [currentUser]);
 
@@ -162,6 +182,32 @@ export default function CustomerDashboard() {
     }
   }, [isAuthenticated, currentUser?.id, loadCustomerBookings]);
 
+  const [cancellingBookingId, setCancellingBookingId] = useState(null);
+
+  const handleCancelBooking = async (booking) => {
+    if (!currentUser?.id || !booking) return;
+    const confirmed = window.confirm(
+      `Cancel reservation ${booking.bookingRef || booking.id} at ${booking.hotelName}?`
+    );
+    if (!confirmed) return;
+
+    setCancellingBookingId(booking.uuid || booking.id);
+    const res = await bookingService.cancelCustomerBooking({
+      bookingUuid: booking.uuid,
+      bookingRef: booking.bookingRef || booking.id,
+      customerId: currentUser.id,
+      hotelName: booking.hotelName,
+      roomNumber: booking.roomNumber,
+    });
+    setCancellingBookingId(null);
+
+    if (res.success) {
+      await loadCustomerBookings();
+      await refreshNotifications();
+    } else {
+      alert(res.error || 'Could not cancel booking.');
+    }
+  };
   // Today's local date for upcoming stays calculation
   const todayStr = useMemo(() => getHotelLocalDate(), []);
 
@@ -198,8 +244,8 @@ export default function CustomerDashboard() {
     }
   };
 
-  const handleSignOut = () => {
-    signOut();
+  const handleSignOut = async () => {
+    await signOut();
     navigate('/');
   };
 
@@ -244,7 +290,7 @@ export default function CustomerDashboard() {
   ];
 
   // Profile update handler
-  const handleUpdateProfile = (e) => {
+  const handleUpdateProfile = async (e) => {
     e.preventDefault();
     setProfileFeedback(null);
 
@@ -258,23 +304,42 @@ export default function CustomerDashboard() {
     }
 
     setIsSavingProfile(true);
-    const result = updateProfile({
+    const result = await updateProfile({
       fullName: profileName.trim(),
       email: profileEmail.trim(),
       phone: profilePhone.trim(),
     });
     setIsSavingProfile(false);
 
-    if (result.success) {
-      setProfileFeedback({ type: 'success', text: 'Your personal information has been updated successfully.' });
-      setTimeout(() => setProfileFeedback(null), 4000);
+    if (result?.success) {
+      const msg = result.emailChangePending
+        ? 'Personal details saved. A confirmation link has been sent to your new email address to complete the email update.'
+        : 'Your personal information has been updated successfully.';
+      setProfileFeedback({ type: 'success', text: msg });
+      setTimeout(() => setProfileFeedback(null), 5000);
     } else {
-      setProfileFeedback({ type: 'error', text: result.error || 'Failed to update profile.' });
+      setProfileFeedback({ type: 'error', text: result?.error || 'Failed to update profile.' });
+    }
+  };
+
+  // Notification preferences update handler
+  const handleSaveNotifPrefs = async (e) => {
+    e.preventDefault();
+    setNotifPrefsFeedback(null);
+    setIsSavingNotifPrefs(true);
+    const result = await updateProfile({ notificationPreferences: notifPrefs });
+    setIsSavingNotifPrefs(false);
+
+    if (result?.success) {
+      setNotifPrefsFeedback({ type: 'success', text: 'Notification preferences saved to your account.' });
+      setTimeout(() => setNotifPrefsFeedback(null), 4000);
+    } else {
+      setNotifPrefsFeedback({ type: 'error', text: result?.error || 'Failed to save notification preferences.' });
     }
   };
 
   // Password change handler
-  const handleChangePassword = (e) => {
+  const handleChangePassword = async (e) => {
     e.preventDefault();
     setPasswordFeedback(null);
 
@@ -292,25 +357,25 @@ export default function CustomerDashboard() {
     }
 
     setIsSavingPassword(true);
-    const result = updatePassword(currentPassword, newPassword);
+    const result = await updatePassword(currentPassword, newPassword);
     setIsSavingPassword(false);
 
-    if (result.success) {
+    if (result?.success) {
       setPasswordFeedback({ type: 'success', text: 'Your password has been changed successfully.' });
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
       setTimeout(() => setPasswordFeedback(null), 4000);
     } else {
-      setPasswordFeedback({ type: 'error', text: result.error || 'Failed to update password.' });
+      setPasswordFeedback({ type: 'error', text: result?.error || 'Failed to update password.' });
     }
   };
 
   // Account deletion handler
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!deleteConfirmText.trim()) return;
     setIsDeleting(true);
-    const result = deleteAccount(deleteConfirmText);
+    const result = await deleteAccount(deleteConfirmText);
     if (result && result.success) {
       setShowDeleteModal(false);
       navigate('/');
@@ -443,7 +508,11 @@ export default function CustomerDashboard() {
               )}
             </button>
             <div className="dash-header__avatar" title={currentUser.fullName}>
-              {currentUser.initials}
+              {currentUser.avatarUrl ? (
+                <img src={currentUser.avatarUrl} alt={currentUser.fullName} className="dash-header__avatar-img" />
+              ) : (
+                currentUser.initials
+              )}
             </div>
           </div>
         </header>
@@ -558,7 +627,14 @@ export default function CustomerDashboard() {
                 ) : (
                   <div className="dash-bookings-list">
                     {userBookings.slice(0, 3).map((booking) => (
-                      <BookingCard key={booking.id} booking={booking} allHotels={allHotels} />
+                      <BookingCard
+                        key={booking.id}
+                        booking={booking}
+                        allHotels={allHotels}
+                        onViewReceipt={() => setActiveReceipt(booking)}
+                        onCancelBooking={() => handleCancelBooking(booking)}
+                        isCancelling={cancellingBookingId === (booking.uuid || booking.id)}
+                      />
                     ))}
                   </div>
                 )}
@@ -648,7 +724,15 @@ export default function CustomerDashboard() {
               ) : (
                 <div className="dash-bookings-list">
                   {userBookings.map((booking) => (
-                    <BookingCard key={booking.id} booking={booking} allHotels={allHotels} expanded />
+                    <BookingCard
+                      key={booking.id}
+                      booking={booking}
+                      allHotels={allHotels}
+                      expanded
+                      onViewReceipt={() => setActiveReceipt(booking)}
+                      onCancelBooking={() => handleCancelBooking(booking)}
+                      isCancelling={cancellingBookingId === (booking.uuid || booking.id)}
+                    />
                   ))}
                 </div>
               )}
@@ -717,9 +801,15 @@ export default function CustomerDashboard() {
                             <Link to={`/hotels/${hotel.slug}`} className="dash-saved-card__view-btn">
                               View Hotel
                             </Link>
-                            <Link to={`/hotels/${hotel.slug}/book`} className="dash-saved-card__book-btn">
-                              Book Stay <ArrowUpRight size={12} />
-                            </Link>
+                            {hotel.hasBookableInventory !== false && (!isSupabaseConfigured || hotel.inventorySource === 'supabase') ? (
+                              <Link to={`/hotels/${hotel.slug}/book`} className="dash-saved-card__book-btn">
+                                Book Stay <ArrowUpRight size={12} />
+                              </Link>
+                            ) : (
+                              <span className="dash-saved-card__view-btn" style={{ opacity: 0.7, cursor: 'default' }}>
+                                Booking Unavailable
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -772,7 +862,11 @@ export default function CustomerDashboard() {
                 {/* User Card Header */}
                 <div className="dash-profile-card dash-profile-card--user">
                   <div className="dash-profile__avatar">
-                    {currentUser.initials}
+                    {currentUser.avatarUrl ? (
+                      <img src={currentUser.avatarUrl} alt={currentUser.fullName} className="dash-profile__avatar-img" />
+                    ) : (
+                      currentUser.initials
+                    )}
                   </div>
                   <div className="dash-profile__user-info">
                     <h3 className="dash-profile__user-name">{currentUser.fullName}</h3>
@@ -782,10 +876,100 @@ export default function CustomerDashboard() {
                         {currentUser.role.replace('_', ' ')}
                       </span>
                       <span className="dash-profile__badge-date">
-                        Member since {new Date(currentUser.joinedAt || Date.now()).toLocaleDateString('en-GB', { year: 'numeric', month: 'short' })}
+                        Member since {new Date(currentUser.createdAt || currentUser.joinedAt || Date.now()).toLocaleDateString('en-GB', { year: 'numeric', month: 'short' })}
                       </span>
                     </div>
                   </div>
+                </div>
+
+                {/* Profile Picture Status */}
+                <div className="dash-profile-card">
+                  <div className="dash-profile-card__header">
+                    <div className="dash-profile-card__icon-box">
+                      <Camera size={18} />
+                    </div>
+                    <div>
+                      <h3 className="dash-profile-card__title">Profile Picture</h3>
+                      <p className="dash-profile-card__desc">
+                        {currentUser.avatarUrl
+                          ? 'Your profile avatar is synced from your account.'
+                          : 'Your account uses your verified initials badge. Custom photo uploads will become available once the customer avatar storage bucket is provisioned.'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Notification Preferences */}
+                <div className="dash-profile-card">
+                  <div className="dash-profile-card__header">
+                    <div className="dash-profile-card__icon-box">
+                      <BellRing size={18} />
+                    </div>
+                    <div>
+                      <h3 className="dash-profile-card__title">Notification Preferences</h3>
+                      <p className="dash-profile-card__desc">Choose which reservation and account updates you want to receive.</p>
+                    </div>
+                  </div>
+
+                  {notifPrefsFeedback && (
+                    <div className={`dash-alert dash-alert--${notifPrefsFeedback.type}`}>
+                      {notifPrefsFeedback.type === 'success' ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+                      <span>{notifPrefsFeedback.text}</span>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleSaveNotifPrefs} className="dash-profile-form">
+                    <div className="dash-pref-list">
+                      <label className="dash-pref-item">
+                        <div>
+                          <strong>Booking Confirmations &amp; Receipts</strong>
+                          <span>Receive instant in-app alerts when a reservation is confirmed.</span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={notifPrefs.bookingConfirmations}
+                          onChange={(e) => setNotifPrefs((p) => ({ ...p, bookingConfirmations: e.target.checked }))}
+                          className="dash-pref-checkbox"
+                        />
+                      </label>
+
+                      <label className="dash-pref-item">
+                        <div>
+                          <strong>Check-in &amp; Cancellation Updates</strong>
+                          <span>Get notified when your stay status changes or a booking is cancelled.</span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={notifPrefs.statusUpdates}
+                          onChange={(e) => setNotifPrefs((p) => ({ ...p, statusUpdates: e.target.checked }))}
+                          className="dash-pref-checkbox"
+                        />
+                      </label>
+
+                      <label className="dash-pref-item">
+                        <div>
+                          <strong>Account Security Alerts</strong>
+                          <span>Important updates about password changes and email verification.</span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={notifPrefs.accountSecurity}
+                          onChange={(e) => setNotifPrefs((p) => ({ ...p, accountSecurity: e.target.checked }))}
+                          className="dash-pref-checkbox"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="dash-form-actions">
+                      <button
+                        type="submit"
+                        className="dash-btn dash-btn--primary"
+                        disabled={isSavingNotifPrefs}
+                      >
+                        {isSavingNotifPrefs ? 'Saving...' : 'Save Preferences'}
+                      </button>
+                    </div>
+                  </form>
                 </div>
 
                 {/* Appearance / Theme Preference */}
@@ -959,6 +1143,26 @@ export default function CustomerDashboard() {
                   </form>
                 </div>
 
+                {/* Session & Sign Out Card */}
+                <div className="dash-profile-card">
+                  <div className="dash-danger-body" style={{ borderColor: '#e5e7eb', background: 'transparent', padding: 0 }}>
+                    <div className="dash-danger-info">
+                      <h4 className="dash-profile-card__title">Account Session</h4>
+                      <p className="dash-profile-card__desc">
+                        Signed in as {currentUser.email}. Sign out on this device when you are finished.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="dash-btn dash-btn--outline"
+                      onClick={handleSignOut}
+                    >
+                      <LogOut size={15} />
+                      Log Out
+                    </button>
+                  </div>
+                </div>
+
                 {/* Danger Zone Section */}
                 <div className="dash-profile-card dash-profile-card--danger">
                   <div className="dash-profile-card__header">
@@ -975,16 +1179,28 @@ export default function CustomerDashboard() {
                     <div className="dash-danger-info">
                       <h4 className="dash-danger-heading">Delete Account</h4>
                       <p className="dash-danger-text">
-                        Permanently delete your HOTEL XPERIENCE account, booking records, and saved hotels. This action cannot be undone.
+                        {ACCOUNT_LIFECYCLE_EDGE_FN_DEPLOYED
+                          ? 'Permanently delete your HOTEL XPERIENCE login credentials, profile, and saved hotels. Compliance payment/booking ledgers remain anonymized.'
+                          : 'Permanent self-service account deletion is currently unavailable until server-side account lifecycle deletion is enabled in production.'}
                       </p>
                     </div>
                     <button
                       type="button"
                       className="dash-btn dash-btn--danger"
-                      onClick={() => { setShowDeleteModal(true); setDeleteConfirmText(''); }}
+                      disabled={!ACCOUNT_LIFECYCLE_EDGE_FN_DEPLOYED}
+                      title={
+                        ACCOUNT_LIFECYCLE_EDGE_FN_DEPLOYED
+                          ? 'Permanently delete your account'
+                          : 'Temporarily unavailable pending server-side account deletion activation'
+                      }
+                      onClick={() => {
+                        if (!ACCOUNT_LIFECYCLE_EDGE_FN_DEPLOYED) return;
+                        setShowDeleteModal(true);
+                        setDeleteConfirmText('');
+                      }}
                     >
                       <Trash2 size={15} />
-                      Delete Account
+                      {ACCOUNT_LIFECYCLE_EDGE_FN_DEPLOYED ? 'Delete Account' : 'Deletion Unavailable'}
                     </button>
                   </div>
                 </div>
@@ -1046,7 +1262,7 @@ export default function CustomerDashboard() {
               Delete your HOTEL XPERIENCE account?
             </h3>
             <p className="dash-modal__desc">
-              This action is permanent and cannot be undone. All your reservation histories, receipts, and saved hotels will be permanently deleted from our records.
+              This action is permanent and cannot be undone. Your authentication account, profile, and saved hotels will be permanently deleted, while completed reservation/payment accounting ledgers are preserved without your profile link.
             </p>
 
             <div className="dash-modal__prompt">
@@ -1089,10 +1305,23 @@ export default function CustomerDashboard() {
 }
 
 // ── Booking Card Sub-component ────────────────────────────────────────────────
-function BookingCard({ booking, expanded = false, allHotels = [] }) {
+const BOOKING_STATUS_LABELS = {
+  confirmed: 'Confirmed',
+  pending: 'Pending',
+  checked_in: 'Checked In',
+  checked_out: 'Checked Out',
+  cancelled: 'Cancelled',
+  expired: 'Expired',
+};
+
+function BookingCard({ booking, expanded = false, allHotels = [], onViewReceipt, onCancelBooking, isCancelling = false }) {
   const hotel = (allHotels && allHotels.length > 0)
     ? (allHotels.find(h => h.name === booking.hotelName || h.slug === booking.hotelSlug) || sampleHotels.find(h => h.name === booking.hotelName) || sampleHotels[0])
     : (sampleHotels.find(h => h.name === booking.hotelName) || sampleHotels[0]);
+
+  const statusKey = (booking.status || booking.bookingStatus || 'confirmed').toLowerCase();
+  const statusLabel = BOOKING_STATUS_LABELS[statusKey] || statusKey;
+  const canCancel = statusKey === 'confirmed' || statusKey === 'pending';
 
   return (
     <div className="dash-booking-card">
@@ -1107,7 +1336,9 @@ function BookingCard({ booking, expanded = false, allHotels = [] }) {
             <p className="dash-booking-card__room">{booking.roomNumber || booking.roomName}</p>
           </div>
           <div className="dash-booking-card__status">
-            <span className="dash-booking-card__status-pill">Confirmed</span>
+            <span className={`dash-booking-card__status-pill dash-booking-card__status-pill--${statusKey}`}>
+              {statusLabel}
+            </span>
           </div>
         </div>
 
@@ -1123,7 +1354,12 @@ function BookingCard({ booking, expanded = false, allHotels = [] }) {
           </div>
           <div className="dash-booking-card__date-item">
             <span className="dash-booking-card__date-label">Duration</span>
-            <span className="dash-booking-card__date-val">{booking.dates?.nights || '—'} night{booking.dates?.nights !== 1 ? 's' : ''}</span>
+            <span className="dash-booking-card__date-val">
+              {booking.dates?.nights || '—'} night{booking.dates?.nights !== 1 ? 's' : ''}
+              {(booking.dates?.roomsCount || booking.roomsCount || 1) > 1
+                ? ` · ${booking.dates?.roomsCount || booking.roomsCount} rooms`
+                : ''}
+            </span>
           </div>
         </div>
 
@@ -1144,12 +1380,23 @@ function BookingCard({ booking, expanded = false, allHotels = [] }) {
             View Hotel
           </Link>
           <button
+            type="button"
             className="dash-booking-card__receipt-btn"
-            onClick={() => window.print()}
+            onClick={() => (onViewReceipt ? onViewReceipt() : window.print())}
           >
             <Printer size={13} />
-            Download Receipt
+            View Receipt
           </button>
+          {canCancel && onCancelBooking && (
+            <button
+              type="button"
+              className="dash-booking-card__cancel-btn"
+              onClick={onCancelBooking}
+              disabled={isCancelling}
+            >
+              {isCancelling ? 'Cancelling...' : 'Cancel Booking'}
+            </button>
+          )}
         </div>
       </div>
     </div>

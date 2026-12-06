@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
+import { ACCOUNT_LIFECYCLE_EDGE_FN_DEPLOYED } from '../services/userService';
 
 const AuthContext = createContext(null);
 
@@ -74,6 +75,13 @@ function saveLocalSavedHotels(saved) {
   } catch { /* noop */ }
 }
 
+function formatAccountStatusError(profile) {
+  const status = String(profile?.accountStatus || 'suspended').toLowerCase();
+  const statusLabel = status === 'deactivated' ? 'deactivated' : 'suspended';
+  const reasonText = profile?.suspendedReason ? ` Reason: ${profile.suspendedReason}.` : '';
+  return `Your account has been ${statusLabel}.${reasonText} Please contact HOTEL XPERIENCE support.`;
+}
+
 // ─── Authoritative Profile & Property Fetcher ───────────────────────────────
 async function fetchUserProfileAndHotel(authUser) {
   if (!authUser) return null;
@@ -82,7 +90,7 @@ async function fetchUserProfileAndHotel(authUser) {
     // 1. Authoritative query from public.profiles
     let { data: profile, error } = await supabase
       .from('profiles')
-      .select('id, full_name, email, phone, role, initials, avatar_url, created_at')
+      .select('id, full_name, email, phone, role, initials, avatar_url, account_status, suspended_reason, created_at')
       .eq('id', authUser.id)
       .maybeSingle();
 
@@ -107,7 +115,7 @@ async function fetchUserProfileAndHotel(authUser) {
             role: 'customer', // Enforce customer role on public signup
             initials: fallbackInitials,
           })
-          .select('id, full_name, email, phone, role, initials, avatar_url, created_at')
+          .select('id, full_name, email, phone, role, initials, avatar_url, account_status, suspended_reason, created_at')
           .maybeSingle();
 
         if (!insErr && newProfile) {
@@ -127,14 +135,16 @@ async function fetchUserProfileAndHotel(authUser) {
     const phone = profile?.phone || authUser.user_metadata?.phone || '';
     const initials = profile?.initials || deriveInitials(fullName);
 
-    // 2. Query public.hotel_managers for property assignment
+    // 2. Query public.hotel_managers for property assignments (supports multi-hotel managers)
+    let managerRows = [];
     let managerData = null;
     try {
-      const { data: mgrData } = await supabase
+      const { data: mgrRows, error: mgrErr } = await supabase
         .from('hotel_managers')
         .select(`
           hotel_id,
           is_primary,
+          created_at,
           hotels:hotel_id (
             id,
             slug,
@@ -142,8 +152,12 @@ async function fetchUserProfileAndHotel(authUser) {
           )
         `)
         .eq('user_id', authUser.id)
-        .maybeSingle();
-      managerData = mgrData;
+        .order('is_primary', { ascending: false })
+        .order('created_at', { ascending: true });
+      if (!mgrErr && Array.isArray(mgrRows)) {
+        managerRows = mgrRows;
+        managerData = mgrRows.find((r) => r.is_primary) || mgrRows[0] || null;
+      }
     } catch (err) {
       console.warn('Notice: hotel_managers query warning:', err);
     }
@@ -152,13 +166,22 @@ async function fetchUserProfileAndHotel(authUser) {
     let role = 'customer';
     if (profile?.role === 'admin') {
       role = 'admin';
-    } else if (profile?.role === 'manager' || profile?.role === 'hotel_manager' || Boolean(managerData)) {
+    } else if (profile?.role === 'manager' || profile?.role === 'hotel_manager' || managerRows.length > 0) {
       role = 'manager';
     } else if (profile?.role === 'pending_manager' || profile?.role === 'pending_approval') {
       role = 'pending_manager';
     } else {
       role = 'customer';
     }
+
+    const assignedHotels = managerRows
+      .filter((r) => Boolean(r?.hotel_id))
+      .map((r) => ({
+        hotelId: r.hotel_id,
+        slug: r.hotels?.slug || null,
+        name: r.hotels?.name || null,
+        isPrimary: Boolean(r.is_primary),
+      }));
 
     let assignedHotel = managerData?.hotels?.slug || managerData?.hotel_id || null;
     let hotelName = managerData?.hotels?.name || null;
@@ -176,13 +199,13 @@ async function fetchUserProfileAndHotel(authUser) {
       } catch {}
 
       if (!assignedHotel && !hotelId) {
-        // 1. Try Supabase hotel_applications for applicant user or contact email
+        // 1. Try Supabase hotel_applications strictly for applicant_user_id
         try {
           if (isSupabaseConfigured) {
             const { data: appData } = await supabase
               .from('hotel_applications')
-              .select('id, name, created_hotel_id, status')
-              .or(`applicant_user_id.eq.${authUser.id},contact_email.ilike.${email}`)
+              .select('id, name, slug, created_hotel_id, status')
+              .eq('applicant_user_id', authUser.id)
               .order('created_at', { ascending: false })
               .limit(1)
               .maybeSingle();
@@ -200,8 +223,8 @@ async function fetchUserProfileAndHotel(authUser) {
                   assignedHotel = hData.slug;
                   hotelName = hData.name;
                 }
-              } else if (appData.name) {
-                assignedHotel = appData.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+              } else if (appData.slug || appData.name) {
+                assignedHotel = appData.slug || appData.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
               }
             }
           }
@@ -257,7 +280,7 @@ async function fetchUserProfileAndHotel(authUser) {
         const { data: appData } = await supabase
           .from('hotel_applications')
           .select('id, name, status, created_at, feedback')
-          .or(`applicant_user_id.eq.${authUser.id},contact_email.ilike.${email}`)
+          .eq('applicant_user_id', authUser.id)
           .order('created_at', { ascending: false })
           .limit(1)
           .maybeSingle();
@@ -265,8 +288,6 @@ async function fetchUserProfileAndHotel(authUser) {
         if (appData) {
           pendingHotelName = appData.name;
           managerFeedback = appData.feedback;
-        } else if (authUser.user_metadata?.hotel_name) {
-          pendingHotelName = authUser.user_metadata.hotel_name;
         }
       } catch (appErr) {
         console.warn('Notice: hotel_applications query warning:', appErr);
@@ -276,7 +297,7 @@ async function fetchUserProfileAndHotel(authUser) {
         const { data: appData } = await supabase
           .from('hotel_applications')
           .select('id, name, status, created_at, feedback')
-          .or(`applicant_user_id.eq.${authUser.id},contact_email.ilike.${email}`)
+          .eq('applicant_user_id', authUser.id)
           .order('created_at', { ascending: false })
           .limit(1)
           .maybeSingle();
@@ -289,9 +310,6 @@ async function fetchUserProfileAndHotel(authUser) {
             managerStatus = 'declined';
             managerFeedback = appData.feedback;
           }
-        } else if (authUser.user_metadata?.account_type === 'hotel_manager') {
-          managerStatus = 'pending';
-          pendingHotelName = authUser.user_metadata?.hotel_name || 'Your Hotel';
         }
       } catch (appErr) {
         console.warn('Notice: hotel_applications query warning:', appErr);
@@ -315,6 +333,17 @@ async function fetchUserProfileAndHotel(authUser) {
       }
     } catch { /* non-critical */ }
 
+    const defaultNotifPrefs = {
+      bookingConfirmations: true,
+      statusUpdates: true,
+      accountSecurity: true,
+    };
+    const metaNotifPrefs = authUser.user_metadata?.notification_preferences;
+    const notificationPreferences =
+      metaNotifPrefs && typeof metaNotifPrefs === 'object'
+        ? { ...defaultNotifPrefs, ...metaNotifPrefs }
+        : defaultNotifPrefs;
+
     return {
       id: authUser.id,
       email,
@@ -323,7 +352,10 @@ async function fetchUserProfileAndHotel(authUser) {
       role,
       initials,
       avatarUrl: profile?.avatar_url || null,
+      accountStatus: String(profile?.account_status || 'active').toLowerCase(),
+      suspendedReason: profile?.suspended_reason || '',
       assignedHotel,
+      assignedHotels,
       hotelSlug: assignedHotel,
       hotelName,
       hotelId,
@@ -331,6 +363,8 @@ async function fetchUserProfileAndHotel(authUser) {
       pendingHotelName,
       managerFeedback,
       createdAt: profile?.created_at || authUser.created_at,
+      joinedAt: profile?.created_at || authUser.created_at,
+      notificationPreferences,
       savedHotels,
       bookings: [],
     };
@@ -363,7 +397,13 @@ export function AuthProvider({ children }) {
         if (error) throw error;
         if (session?.user) {
           const profile = await fetchUserProfileAndHotel(session.user);
-          setCurrentUser(profile);
+          if (profile?.accountStatus && profile.accountStatus !== 'active') {
+            await supabase.auth.signOut();
+            setCurrentUser(null);
+            setSessionError(formatAccountStatusError(profile));
+          } else {
+            setCurrentUser(profile);
+          }
         } else {
           setCurrentUser(null);
         }
@@ -389,8 +429,14 @@ export function AuthProvider({ children }) {
             try {
               const profile = await fetchUserProfileAndHotel(session.user);
               if (isMounted) {
-                setCurrentUser(profile);
-                setSessionError(null);
+                if (profile?.accountStatus && profile.accountStatus !== 'active') {
+                  await supabase.auth.signOut();
+                  setCurrentUser(null);
+                  setSessionError(formatAccountStatusError(profile));
+                } else {
+                  setCurrentUser(profile);
+                  setSessionError(null);
+                }
               }
             } catch (profErr) {
               console.error('Session initialization error loading profile:', profErr);
@@ -420,8 +466,14 @@ export function AuthProvider({ children }) {
             try {
               const profile = await fetchUserProfileAndHotel(session.user);
               if (isMounted) {
-                setCurrentUser(profile);
-                setSessionError(null);
+                if (profile?.accountStatus && profile.accountStatus !== 'active') {
+                  await supabase.auth.signOut();
+                  setCurrentUser(null);
+                  setSessionError(formatAccountStatusError(profile));
+                } else {
+                  setCurrentUser(profile);
+                  setSessionError(null);
+                }
               }
             } catch (profErr) {
               console.error('Auth state change profile fetch error:', profErr);
@@ -506,6 +558,15 @@ export function AuthProvider({ children }) {
         return { success: false, error: 'Unable to retrieve user profile.' };
       }
 
+      if (profile.accountStatus && profile.accountStatus !== 'active') {
+        await supabase.auth.signOut();
+        setCurrentUser(null);
+        return {
+          success: false,
+          error: formatAccountStatusError(profile),
+        };
+      }
+
       // Clear any stale cached pending_approval flag from localStorage upon successful login
       try {
         localStorage.removeItem('lodgekeys_manager_pending_approval');
@@ -545,14 +606,14 @@ export function AuthProvider({ children }) {
         };
       }
 
-      // 3. Pending Manager Check: If account is pending review, block entry & notify applicant
+      // 3. Pending Manager Check: Only block manager login when an actual pending application/role exists
       let hasPendingApp = false;
       let pendingHotelTitle = profile.pendingHotelName || '';
       try {
         const { data: appData } = await supabase
           .from('hotel_applications')
           .select('id, name, status, feedback')
-          .or(`applicant_user_id.eq.${data.user.id},contact_email.ilike.${cleanEmail}`)
+          .eq('applicant_user_id', data.user.id)
           .order('created_at', { ascending: false })
           .limit(1)
           .maybeSingle();
@@ -566,7 +627,7 @@ export function AuthProvider({ children }) {
       const isPending =
         profile.role === 'pending_manager' ||
         profile.role === 'pending_approval' ||
-        ((profile.role === 'customer' || expectedAccountType === 'hotel_manager') && (hasPendingApp || profile.managerStatus === 'pending'));
+        (hasPendingApp && expectedAccountType === 'hotel_manager');
 
       if (isPending) {
         await supabase.auth.signOut();
@@ -579,16 +640,31 @@ export function AuthProvider({ children }) {
           success: false,
           isPendingApproval: true,
           hotelName: pendingHotelTitle || 'your property',
-          error: 'Your manager application is still under review. You will receive an email as soon as an administrator approves your account.',
+          error: 'Your hotel application is still under review. You will receive an email as soon as an administrator approves your account.',
         };
       }
 
-      // 4. Customer: If user tried to log in on the Hotel Manager tab without an application
+      // 4. Customer or Partner who has verified email but has NOT yet submitted a hotel application
       if (expectedAccountType === 'hotel_manager') {
+        if (data.user.user_metadata?.account_type === 'hotel_manager') {
+          try {
+            localStorage.setItem('lodgekeys_user_active_role', 'customer');
+          } catch {}
+          setCurrentUser(profile);
+          return {
+            success: true,
+            user: profile,
+            requiresHotelApplication: true,
+            redirectTo: '/?openApplication=true',
+          };
+        }
+
+        await supabase.auth.signOut();
+        setCurrentUser(null);
         return {
           success: false,
           suggestedAccountType: 'customer',
-          error: 'This account is registered as a Customer. Please sign in under Customer, or apply as a Hotel Partner.',
+          error: 'This account is registered as a Customer. Please sign in under Customer, or apply as a Hotel Partner using List Your Hotel.',
         };
       }
 
@@ -641,8 +717,8 @@ export function AuthProvider({ children }) {
     if (!cleanEmail) return { success: false, error: 'Please enter a valid email address.' };
     if (!password || password.length < 6) return { success: false, error: 'Password must be at least 6 characters long.' };
 
-    if (accountType === 'hotel_manager' && !cleanHotelName) {
-      return { success: false, error: 'Please enter your hotel or property name.' };
+    if (accountType === 'hotel_manager' && !cleanPhone) {
+      return { success: false, error: 'Please enter a contact phone number for verification.' };
     }
 
     if (!isSupabaseConfigured) {
@@ -661,8 +737,8 @@ export function AuthProvider({ children }) {
             full_name: cleanName,
             phone: cleanPhone,
             account_type: accountType,
-            hotel_name: cleanHotelName,
-            applicant_role: accountType === 'hotel_manager' ? 'manager' : 'customer',
+            hotel_name: cleanHotelName || null,
+            applicant_role: accountType === 'hotel_manager' ? 'hotel_manager' : 'customer',
           },
         },
       });
@@ -680,66 +756,31 @@ export function AuthProvider({ children }) {
           };
         }
 
-        // If manager registration, ensure application record is created
-        if (accountType === 'hotel_manager') {
-          try {
-            await supabase.from('hotel_applications').insert({
-              reference_code: `APP-${Date.now().toString().slice(-6)}`,
-              reference_number: `APP-${Date.now().toString().slice(-6)}`,
-              name: cleanHotelName,
-              owner_name: cleanName,
-              contact_email: cleanEmail,
-              contact_phone: cleanPhone || '+234 000 0000',
-              area: 'Town Centre',
-              category: 'Hotel',
-              applicant_role: 'manager',
-              applicant_user_id: data.user.id,
-              status: 'pending',
-            });
-          } catch (appErr) {
-            console.warn('Manager application registration note:', appErr);
-          }
-        }
-
-        // If registering as a hotel manager, ensure user is not automatically logged in as customer
-        if (accountType === 'hotel_manager') {
-          try {
-            await supabase.auth.signOut();
-          } catch {}
-          setCurrentUser(null);
-          try {
-            localStorage.removeItem('lodgekeys_user_active_role');
-            localStorage.removeItem('lodgekeys_manager_assigned_hotel');
-          } catch {}
-
-          return {
-            success: true,
-            isPendingApproval: true,
-            hotelName: cleanHotelName,
-            email: cleanEmail,
-            redirectTo: '/',
-          };
-        }
-
-        // CASE 1: Customer session is present immediately (email confirmation disabled)
+        // CASE 1: Authenticated session is present immediately (email confirmation disabled)
+        // Hotel applications are submitted exclusively via the authenticated HotelApplicationModal
+        // so address, category, and genuine property fields are always supplied cleanly.
         if (data.session) {
           const profile = await fetchUserProfileAndHotel(data.user);
           setCurrentUser(profile);
           return {
             success: true,
             user: profile,
-            redirectTo: '/dashboard',
+            requiresHotelApplication: accountType === 'hotel_manager',
+            redirectTo: accountType === 'hotel_manager' ? '/?openApplication=true' : '/dashboard',
           };
         }
 
-        // CASE 2: No session returned (email confirmation required)
+        // CASE 2: No session returned (email confirmation required — do NOT attempt hotel_applications insert)
         return {
           success: true,
           requiresEmailConfirmation: true,
           email: cleanEmail,
           accountType,
           hotelName: cleanHotelName,
-          message: `Registration successful! A verification link has been sent to ${cleanEmail}. Please confirm your email before signing in.`,
+          message:
+            accountType === 'hotel_manager'
+              ? `Account created! A verification link has been sent to ${cleanEmail}. Confirm your email, then sign in to complete and submit your hotel application.`
+              : `Registration successful! A verification link has been sent to ${cleanEmail}. Please confirm your email before signing in.`,
         };
       }
 
@@ -823,11 +864,19 @@ export function AuthProvider({ children }) {
   }, []);
 
   // 6. Profile Editing (updates public.profiles and auth user metadata)
-  const updateProfile = useCallback(async ({ fullName, phone }) => {
+  const updateProfile = useCallback(async ({ fullName, email, phone, notificationPreferences }) => {
     if (!currentUser) return { success: false, error: 'Not authenticated.' };
 
     const cleanName = (fullName !== undefined ? fullName : currentUser.fullName).trim();
     const cleanPhone = (phone !== undefined ? phone : currentUser.phone || '').trim();
+    const cleanEmail = (email !== undefined ? email : currentUser.email || '').trim().toLowerCase();
+    const nextPrefs = notificationPreferences
+      ? { ...(currentUser.notificationPreferences || {}), ...notificationPreferences }
+      : currentUser.notificationPreferences;
+
+    if (!cleanName) {
+      return { success: false, error: 'Full name is required.' };
+    }
 
     if (isSupabaseConfigured) {
       try {
@@ -845,19 +894,31 @@ export function AuthProvider({ children }) {
 
         if (profileErr) throw profileErr;
 
-        // Also update auth user metadata
-        await supabase.auth.updateUser({
-          data: { full_name: cleanName, phone: cleanPhone },
-        });
+        const userUpdatePayload = {
+          data: {
+            full_name: cleanName,
+            phone: cleanPhone,
+            ...(nextPrefs ? { notification_preferences: nextPrefs } : {}),
+          },
+        };
+
+        const emailChanged = Boolean(cleanEmail && cleanEmail !== (currentUser.email || '').toLowerCase());
+        if (emailChanged) {
+          userUpdatePayload.email = cleanEmail;
+        }
+
+        const { error: authUpdateErr } = await supabase.auth.updateUser(userUpdatePayload);
+        if (authUpdateErr) throw authUpdateErr;
 
         const updated = {
           ...currentUser,
           fullName: cleanName,
           phone: cleanPhone,
           initials: updates.initials,
+          notificationPreferences: nextPrefs,
         };
         setCurrentUser(updated);
-        return { success: true, user: updated };
+        return { success: true, user: updated, emailChangePending: emailChanged };
       } catch (err) {
         return { success: false, error: formatAuthError(err) };
       }
@@ -866,15 +927,26 @@ export function AuthProvider({ children }) {
     return { success: false, error: 'Supabase is not configured.' };
   }, [currentUser]);
 
-  // 7. Password Update
+  // 7. Password Update (verifies current password before changing)
   const updatePassword = useCallback(async (currentPassword, newPassword) => {
     if (!currentUser) return { success: false, error: 'Not authenticated.' };
+    if (!currentPassword) {
+      return { success: false, error: 'Please enter your current password.' };
+    }
     if (!newPassword || newPassword.length < 6) {
       return { success: false, error: 'New password must be at least 6 characters long.' };
     }
 
     if (isSupabaseConfigured) {
       try {
+        const { error: verifyErr } = await supabase.auth.signInWithPassword({
+          email: currentUser.email,
+          password: currentPassword,
+        });
+        if (verifyErr) {
+          return { success: false, error: 'Current password is incorrect.' };
+        }
+
         const { error } = await supabase.auth.updateUser({
           password: newPassword,
         });
@@ -904,21 +976,63 @@ export function AuthProvider({ children }) {
     }
   }, [currentUser]);
 
-  // 9. Delete Account
-  const deleteAccount = useCallback(async () => {
+  // 9. Delete Account (Server-side Auth + PostgreSQL cascade via Edge Function only)
+  const deleteAccount = useCallback(async (confirmInput = '', options = {}) => {
     if (!currentUser) return { success: false, error: 'Not authenticated.' };
 
-    if (isSupabaseConfigured) {
-      try {
-        await supabase.from('profiles').delete().eq('id', currentUser.id);
-        await supabase.auth.signOut();
-      } catch (err) {
-        console.warn('Error deleting profile:', err);
-      }
+    if (!ACCOUNT_LIFECYCLE_EDGE_FN_DEPLOYED && options?.edgeFnVerified !== true) {
+      return {
+        success: false,
+        unavailable: true,
+        error:
+          'Self-service account deletion is currently unavailable until server-side account lifecycle services are deployed.',
+      };
     }
 
-    setCurrentUser(null);
-    return { success: true };
+    if (!isSupabaseConfigured) {
+      return { success: false, error: 'Supabase is not configured.' };
+    }
+
+    const trimmedConfirm = String(confirmInput || '').trim();
+    if (!trimmedConfirm) {
+      return { success: false, error: 'Please type DELETE or enter your current password to confirm.' };
+    }
+
+    try {
+      if (trimmedConfirm.toUpperCase() !== 'DELETE') {
+        const { error: verifyErr } = await supabase.auth.signInWithPassword({
+          email: currentUser.email,
+          password: trimmedConfirm,
+        });
+        if (verifyErr) {
+          return { success: false, error: 'Confirmation failed. Type DELETE or enter your exact password.' };
+        }
+      }
+
+      const { data, error } = await supabase.functions.invoke('admin-manage-user', {
+        body: {
+          action: 'self_delete',
+          targetUserId: currentUser.id,
+          confirmation: 'DELETE',
+        },
+      });
+
+      if (error || !data?.success) {
+        return {
+          success: false,
+          error: error?.message || data?.error || 'Permanent account deletion failed on the server.',
+        };
+      }
+
+      await supabase.auth.signOut();
+      setCurrentUser(null);
+      return { success: true };
+    } catch (err) {
+      return {
+        success: false,
+        error: err?.message || 'Unexpected error during permanent account deletion.',
+      };
+    }
   }, [currentUser]);
 
   // 10. Bookings Integration Helper
@@ -989,6 +1103,12 @@ export function AuthProvider({ children }) {
     }
   }, [currentUser]);
 
+  const removeFavorite = useCallback(async (hotelOrId) => {
+    if (isFavorite(hotelOrId)) {
+      await toggleFavorite(hotelOrId);
+    }
+  }, [isFavorite, toggleFavorite]);
+
   const value = useMemo(
     () => ({
       currentUser,
@@ -1016,6 +1136,7 @@ export function AuthProvider({ children }) {
       savedHotelIds,
       isFavorite,
       toggleFavorite,
+      removeFavorite,
       switchRole,
     }),
     [
@@ -1042,6 +1163,7 @@ export function AuthProvider({ children }) {
       savedHotelIds,
       isFavorite,
       toggleFavorite,
+      removeFavorite,
       switchRole,
     ]
   );

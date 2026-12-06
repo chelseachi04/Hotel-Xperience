@@ -450,6 +450,41 @@
   margin: 0;
 }
 
+/* ─── Textarea & Auth Gate Controls ─── */
+.init-form-textarea {
+  resize: vertical;
+  min-height: 68px;
+  font-family: inherit;
+  line-height: 1.45;
+}
+
+.init-auth-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.init-modal-secondary-btn {
+  width: 100%;
+  padding: 13px 20px;
+  background: #ffffff;
+  color: #0d231a;
+  border: 1.5px solid #0d231a;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.init-modal-secondary-btn:hover {
+  background: #f3f6f4;
+}
+
 /* ─── Responsive Adjustments ─── */
 @media (max-width: 640px) {
   .init-modal-header {

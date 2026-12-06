@@ -1131,6 +1131,12 @@
   gap: 12px;
 }
 
+.dates-guests-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
 .dates-input-row label,
 .dates-guests-row label {
   display: flex;

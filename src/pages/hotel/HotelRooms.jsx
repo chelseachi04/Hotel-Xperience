@@ -4,10 +4,10 @@ import { ArrowLeft, Check, Sparkles, Users, Maximize2, Bed, Eye, ArrowRight } fr
 import './HotelRooms.css';
 
 export default function HotelRooms() {
-  const { hotel, handleOpenBooking, setSelectedRoom } = useOutletContext();
+  const { hotel, canBookOnline = true, handleOpenBooking, setSelectedRoom, handleOpenContact } = useOutletContext();
   const [activeFilter, setActiveFilter] = useState('all');
 
-  const rooms = hotel.rooms || [];
+  const rooms = canBookOnline ? (hotel.rooms || []) : [];
 
   const filteredRooms = rooms.filter((room) => {
     if (activeFilter === 'all') return true;
@@ -58,6 +58,29 @@ export default function HotelRooms() {
         </div>
 
         {/* Rooms Detailed Grid */}
+        {rooms.length === 0 ? (
+          <div
+            className="rooms-guarantee-box"
+            style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '14px', marginTop: '8px' }}
+          >
+            <div>
+              <h4>Online Booking Not Yet Available</h4>
+              <p style={{ marginTop: '6px' }}>
+                {hotel.name} does not currently have room categories or physical room inventory configured for online booking. Please check back later, contact the property desk directly, or explore other verified stays.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+              <Link to="/explore" className="btn btn-primary">
+                Explore Available Hotels
+              </Link>
+              {handleOpenContact && (
+                <button type="button" className="btn btn-outline" onClick={handleOpenContact}>
+                  Contact Property Desk
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
         <div className="rooms-catalog-grid">
           {filteredRooms.map((room) => (
             <article key={room.id} className="detailed-room-card">
@@ -132,6 +155,7 @@ export default function HotelRooms() {
             </article>
           ))}
         </div>
+        )}
 
         {/* Bottom Booking Guarantee */}
         <div className="rooms-guarantee-box">

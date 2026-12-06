@@ -1,5 +1,8 @@
 import { STORAGE_KEYS } from './storageKeys.js';
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient.js';
+import { calculateNightsBetween, getHotelLocalDate } from '../utils/dateUtils.js';
+
+export { getHotelLocalDate };
 
 export function generateBookingReference() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -17,9 +20,9 @@ export function calculateStayPricing(nightlyRate, nights, roomsCount = 1, addOns
 
   const roomSubtotal = safeRate * safeNights * safeRooms;
   const addOnsTotal = (addOns || []).reduce((sum, a) => sum + (Number(a.priceNumeric || a.price) || 0), 0);
-  const taxableAmount = roomSubtotal + addOnsTotal;
-  const taxAmount = taxRatePct > 0 ? Math.round((taxableAmount * taxRatePct) / 100) : 0;
-  const grandTotal = taxableAmount + taxAmount;
+  // Tax applies to room subtotal only (add-ons are tax-free, matching create_booking_atomic)
+  const taxAmount = taxRatePct > 0 ? Math.round((roomSubtotal * taxRatePct) / 100) : 0;
+  const grandTotal = roomSubtotal + addOnsTotal + taxAmount;
 
   return {
     nightlyRate: safeRate,
@@ -34,40 +37,52 @@ export function calculateStayPricing(nightlyRate, nights, roomsCount = 1, addOns
 }
 
 /**
- * Returns the current date (YYYY-MM-DD) in the hotel's local timezone (Abraka / Nigeria: UTC+1).
- */
-export function getHotelLocalDate(timeZone = 'Africa/Lagos') {
-  try {
-    const formatter = new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    });
-    return formatter.format(new Date());
-  } catch {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-  }
-}
-
-/**
  * Maps a database row from public.bookings into a client booking object.
  */
 export function mapDatabaseBooking(row) {
   if (!row) return null;
-  const roomNumber = row.rooms?.room_number ? `Room ${row.rooms.room_number}` : (row.room_number || row.room || 'Room Unassigned');
+
+  // Collect all physical rooms allocated via booking_rooms (fallback to primary row.rooms)
+  const allocRoomObjs = Array.isArray(row.booking_rooms)
+    ? row.booking_rooms
+        .map((br) => br?.rooms || (br?.room_id ? { id: br.room_id, room_number: null } : null))
+        .filter((rm) => rm && (rm.room_number || rm.id))
+    : [];
+
+  const uniqueRoomsMap = new Map();
+  for (const rm of allocRoomObjs) {
+    const key = rm.id || rm.room_number;
+    if (key && !uniqueRoomsMap.has(key)) {
+      uniqueRoomsMap.set(key, rm);
+    }
+  }
+  if (uniqueRoomsMap.size === 0 && row.rooms && (row.rooms.id || row.rooms.room_number)) {
+    uniqueRoomsMap.set(row.rooms.id || row.rooms.room_number, row.rooms);
+  }
+
+  const allocatedRooms = Array.from(uniqueRoomsMap.values()).sort((a, b) =>
+    String(a.room_number || '').localeCompare(String(b.room_number || ''), undefined, { numeric: true })
+  );
+  const allocatedRoomNumbers = allocatedRooms.map((r) => r.room_number).filter(Boolean);
+  const allocatedRoomIds = allocatedRooms.map((r) => r.id).filter(Boolean);
+  const allocatedRoomDisplay = allocatedRoomNumbers.join(', ');
+
+  const roomNumber =
+    allocatedRoomNumbers.length > 1
+      ? `Rooms ${allocatedRoomDisplay}`
+      : allocatedRoomNumbers.length === 1
+      ? `Room ${allocatedRoomNumbers[0]}`
+      : (row.room_number || row.room || 'Room Unassigned');
+
   const roomName = row.room_categories?.name || row.roomTier || row.roomName || 'Standard Room';
+  const guestsCount = Number(row.guests_count || row.dates?.guests || 1);
+  const roomsCount = Math.max(1, Number(row.rooms_count || row.dates?.roomsCount || allocatedRoomNumbers.length || 1));
 
     const arr = row.check_in_date || row.dates?.arrival || '';
     const dep = row.check_out_date || row.dates?.departure || '';
     let computedNights = Number(row.nights_count || row.dates?.nights || 0);
     if (!computedNights && arr && dep) {
-      const diff = (new Date(dep) - new Date(arr)) / (1000 * 60 * 60 * 24);
-      computedNights = Math.max(1, Math.round(diff));
+      computedNights = calculateNightsBetween(arr, dep);
     }
     const nights = computedNights || 1;
     const total = Number(row.total_amount ?? row.grand_total ?? row.total ?? 0);
@@ -92,9 +107,13 @@ export function mapDatabaseBooking(row) {
       hotelImage: row.hotels?.featured_image || row.hotels?.image_url || '/images/hotel-1.jpg',
       roomName,
       roomNumber,
-      room: row.rooms?.room_number || row.room || '—',
+      room: allocatedRoomDisplay || row.rooms?.room_number || row.room || '—',
       roomTier: roomName,
-      allocatedRoomNumber: row.rooms?.room_number || row.allocatedRoomNumber || null,
+      allocatedRoomNumber: allocatedRoomDisplay || row.rooms?.room_number || row.allocatedRoomNumber || null,
+      allocatedRoomNumbers,
+      allocatedRoomIds,
+      roomsCount,
+      guestsCount,
       roomId: row.room_id,
       roomCategoryId: row.room_category_id,
       guest: {
@@ -110,8 +129,8 @@ export function mapDatabaseBooking(row) {
         arrival: arr,
         departure: dep,
         nights,
-        guests: Number(row.guests_count || row.dates?.guests || 1),
-        roomsCount: Number(row.rooms_count || row.dates?.roomsCount || 1),
+        guests: guestsCount,
+        roomsCount,
       },
       arrival: arr,
       departure: dep,
@@ -140,6 +159,161 @@ export const bookingService = {
   calculatePricing: calculateStayPricing,
   getHotelLocalDate,
   mapDatabaseBooking,
+
+  /**
+   * Checks real room inventory and date-overlap availability for a hotel & room category
+   * using public.rooms and the server-side SECURITY DEFINER check_room_availability RPC.
+   */
+  async checkCategoryAvailability({ hotelId, categoryId, checkInDate, checkOutDate }) {
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!isSupabaseConfigured || !uuidRegex.test(String(hotelId || '')) || !uuidRegex.test(String(categoryId || ''))) {
+      return { checkedFromDatabase: false, totalRooms: 0, availableRooms: 0, error: null };
+    }
+    if (!checkInDate || !checkOutDate || calculateNightsBetween(checkInDate, checkOutDate) < 1) {
+      return { checkedFromDatabase: false, totalRooms: 0, availableRooms: 0, error: null };
+    }
+
+    try {
+      const { data: rooms, error: roomsErr } = await supabase
+        .from('rooms')
+        .select('id, room_number, operational_status, is_active')
+        .eq('hotel_id', hotelId)
+        .eq('category_id', categoryId)
+        .eq('is_active', true)
+        .not('operational_status', 'in', '(maintenance,out_of_order)');
+
+      if (roomsErr) {
+        return { checkedFromDatabase: false, totalRooms: 0, availableRooms: 0, error: roomsErr.message };
+      }
+
+      const activeRooms = rooms || [];
+      if (activeRooms.length === 0) {
+        return { checkedFromDatabase: true, totalRooms: 0, availableRooms: 0, error: null };
+      }
+
+      const checks = await Promise.all(
+        activeRooms.map((rm) =>
+          supabase.rpc('check_room_availability', {
+            p_room_id: rm.id,
+            p_check_in: checkInDate,
+            p_check_out: checkOutDate,
+          })
+        )
+      );
+
+      let availableCount = 0;
+      for (const res of checks) {
+        if (!res.error && res.data === true) {
+          availableCount += 1;
+        }
+      }
+
+      return {
+        checkedFromDatabase: true,
+        totalRooms: activeRooms.length,
+        availableRooms: availableCount,
+        error: null,
+      };
+    } catch (err) {
+      return { checkedFromDatabase: false, totalRooms: 0, availableRooms: 0, error: err.message };
+    }
+  },
+
+  /**
+   * Cancels a customer's own pending/confirmed booking in Supabase and records a real notification.
+   */
+  async cancelCustomerBooking({ bookingUuid, bookingRef, customerId, hotelName, roomNumber, reason = 'Cancelled by guest' }) {
+    if (!isSupabaseConfigured) {
+      return { success: false, error: 'Supabase is not configured.' };
+    }
+    if (!customerId || (!bookingUuid && !bookingRef)) {
+      return { success: false, error: 'Missing booking or customer identifier.' };
+    }
+
+    try {
+      let cancelledRow = null;
+
+      // 1. Prefer server-side cancel_customer_booking RPC when deployed
+      if (bookingUuid) {
+        const { data: rpcData, error: rpcErr } = await supabase.rpc('cancel_customer_booking', {
+          p_booking_id: bookingUuid,
+          p_reason: reason,
+        });
+
+        if (!rpcErr && rpcData?.success) {
+          cancelledRow = {
+            id: rpcData.id || bookingUuid,
+            booking_reference: rpcData.booking_reference || bookingRef,
+            booking_status: 'cancelled',
+          };
+        } else if (rpcErr && !String(rpcErr.message || '').toLowerCase().includes('function') && !String(rpcErr.code || '').includes('PGRST202')) {
+          return { success: false, error: rpcErr.message || 'Failed to cancel booking.' };
+        }
+      }
+
+      // 2. Fallback to guarded direct update when RPC is not yet deployed
+      const nowIso = new Date().toISOString();
+      if (!cancelledRow) {
+        let query = supabase
+          .from('bookings')
+          .update({
+            booking_status: 'cancelled',
+            cancelled_at: nowIso,
+            cancellation_reason: reason,
+            updated_at: nowIso,
+          })
+          .eq('customer_id', customerId)
+          .in('booking_status', ['pending', 'confirmed']);
+
+        if (bookingUuid) {
+          query = query.eq('id', bookingUuid);
+        } else {
+          query = query.eq('booking_reference', bookingRef);
+        }
+
+        const { data: updatedRows, error: updateErr } = await query.select('id, booking_reference, booking_status, room_id');
+
+        if (updateErr) {
+          return { success: false, error: updateErr.message };
+        }
+        if (!updatedRows || updatedRows.length === 0) {
+          return { success: false, error: 'Booking could not be cancelled (it may already be cancelled or checked in).' };
+        }
+        cancelledRow = updatedRows[0];
+      }
+
+      const ref = cancelledRow.booking_reference || bookingRef || cancelledRow.id;
+
+      // 3. Deduplicate: only insert cancellation notification if DB trigger has not already created one
+      const { data: existingNotifs } = await supabase
+        .from('notifications')
+        .select('id')
+        .eq('user_id', customerId)
+        .eq('booking_reference', ref)
+        .ilike('title', '%Cancelled%')
+        .limit(1);
+
+      if (!existingNotifs || existingNotifs.length === 0) {
+        await supabase.from('notifications').insert({
+          user_id: customerId,
+          title: `Booking Cancelled: ${hotelName || 'Reservation'}`,
+          message: `Your reservation (${ref})${roomNumber ? ` for ${roomNumber}` : ''} has been cancelled. The room dates have been released back to inventory.`,
+          booking_reference: ref,
+          metadata: {
+            booking_id: cancelledRow.id,
+            booking_ref: ref,
+            status: 'cancelled',
+            reason,
+          },
+          created_at: nowIso,
+        });
+      }
+
+      return { success: true, booking: cancelledRow };
+    } catch (err) {
+      return { success: false, error: err.message || 'Failed to cancel booking.' };
+    }
+  },
 
   /**
    * Fetches real bookings belonging ONLY to the authenticated customer from Supabase.
@@ -205,6 +379,16 @@ export const bookingService = {
             id,
             room_number,
             floor
+          ),
+          booking_rooms (
+            id,
+            room_id,
+            booking_status,
+            rooms:room_id (
+              id,
+              room_number,
+              floor
+            )
           ),
           room_categories:room_category_id (
             id,
@@ -305,6 +489,16 @@ export const bookingService = {
             room_number,
             floor
           ),
+          booking_rooms (
+            id,
+            room_id,
+            booking_status,
+            rooms:room_id (
+              id,
+              room_number,
+              floor
+            )
+          ),
           room_categories:room_category_id (
             id,
             name,
@@ -353,15 +547,25 @@ export const bookingService = {
           .from('bookings')
           .update(updatePayload)
           .or(`booking_reference.eq.${reservationRefOrId},id.eq.${reservationRefOrId}`)
-          .select('id, room_id, hotel_id, booking_status');
+          .select('id, room_id, hotel_id, booking_status, booking_rooms ( room_id )');
 
         if (bErr) {
           console.warn('Notice: Booking status update warning:', bErr.message);
+          return { success: false, error: bErr.message };
         }
 
-        // If booking was checked in, flip room status to occupied
-        if (updatedBookings && updatedBookings[0]?.room_id) {
-          const roomId = updatedBookings[0].room_id;
+        // Sync operational status across every physical room allocated to the booking
+        const updatedRow = updatedBookings && updatedBookings[0];
+        if (updatedRow) {
+          const targetRoomIds = Array.from(
+            new Set([
+              ...(Array.isArray(updatedRow.booking_rooms)
+                ? updatedRow.booking_rooms.map((br) => br?.room_id).filter(Boolean)
+                : []),
+              updatedRow.room_id,
+            ].filter(Boolean))
+          );
+
           let roomStatus = null;
           let extra = {};
 
@@ -374,11 +578,11 @@ export const bookingService = {
             roomStatus = 'available';
           }
 
-          if (roomStatus) {
+          if (roomStatus && targetRoomIds.length > 0) {
             await supabase
               .from('rooms')
               .update({ operational_status: roomStatus, ...extra, updated_at: nowIso })
-              .eq('id', roomId);
+              .in('id', targetRoomIds);
           }
         }
       } catch (err) {
